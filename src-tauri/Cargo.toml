@@ -16,11 +16,28 @@ tauri-build = { version = "2", features = [] }
 maatalu-core = { path = "../crates/maatalu-core" }
 serde.workspace = true
 serde_json.workspace = true
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
 futures-util = "0.3"
 sha2 = "0.10"
 sysinfo = "0.33"
 tokio = { version = "1", features = ["fs", "io-util"] }
+# Speech: microphone capture and transcription come from the same open-source libraries Handy
+# uses (both MIT). transcribe-cpp builds transcribe.cpp from source, so builds need CMake.
+handy-recorder = "0.1.2"
+enigo = "0.6.1"
+arboard = "3"
+active-win-pos-rs = "0.11"
+plist = "1"
+symphonia = { version = "0.5.5", features = ["aac", "alac", "isomp4", "mp3", "aiff"] }
+rubato = "5"
+
+# Apple Silicon Macs run models on the GPU through Metal; everything else uses the CPU for now.
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+transcribe-cpp = { version = "0.6.0", default-features = false, features = ["metal"] }
+
+[target.'cfg(not(all(target_os = "macos", target_arch = "aarch64")))'.dependencies]
+transcribe-cpp = { version = "0.6.0", default-features = false }

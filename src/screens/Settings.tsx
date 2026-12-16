@@ -58,7 +58,7 @@ export default function SettingsScreen({ settings, save, info }: { settings: Set
             {[["auto", "Detect automatically"], ["en", "English"], ["ta", "Tamil"], ["te", "Telugu"], ["hi", "Hindi"], ["es", "Spanish"], ["fr", "French"], ["de", "German"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select></Row>
       </Group>
-      <p className="note">Some of these take effect with the next build, which adds the menu-bar icon and speech engine.</p>
+      <p className="note">Open at login, the Dock and menu-bar switches and sounds arrive in the next build; everything else here takes effect straight away.</p>
     </>,
     dictation: <>
       <Group t="Shortcut">

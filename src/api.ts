@@ -36,6 +36,13 @@ export interface SystemInfo {
 export interface Check { ok: boolean; problem: string | null; note: string | null }
 export interface Dictation { id: string; text: string; app: string; at: number; model: string; durationMs: number }
 export interface Progress { id: string; received: number; total: number; done: boolean; error: string | null }
+export type Outcome = "pasted" | "typed" | "copied" | "failed" | "needsPermission";
+export interface DictationEvent { state: "listening" | "transcribing" | "done" | "error"; text?: string; outcome?: Outcome; message?: string; app?: string }
+export type NoteSource = "dictation" | "importedAudio" | "importedText" | "meeting";
+export interface Segment { startMs: number; endMs: number; speaker?: string; text: string }
+export interface Note { id: string; title: string; source: NoteSource; created: number; durationMs: number; model: string; fileName: string; segments: Segment[] }
+export interface ImportProgress { file: string; done: number; finished: boolean; error: string | null; noteId: string | null }
+export interface CustomModel { id: string; name: string; sizeBytes: number }
 
 /** True inside the Maatalu app; false in a plain browser (npm run dev without Tauri). */
 export const inApp = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -51,10 +58,29 @@ export const api = {
   deleteModel: (id: string) => invoke<void>("delete_model", { id }),
   recentDictations: (limit: number) => invoke<Dictation[]>("recent_dictations", { limit }),
   cleanText: (text: string) => invoke<string>("clean_text", { text }),
+  toggleDictation: () => invoke<void>("toggle_dictation"),
+  micLevel: () => invoke<number>("mic_level"),
+  preloadModel: () => invoke<void>("preload_model"),
+  libraryList: () => invoke<Note[]>("library_list"),
+  libraryDelete: (id: string) => invoke<void>("library_delete", { id }),
+  libraryRename: (id: string, title: string) => invoke<void>("library_rename", { id, title }),
+  importFiles: (paths: string[], model?: string, language?: string) => invoke<void>("import_files", { paths, model, language }),
+  importModel: (path: string) => invoke<string>("import_model", { path }),
+  customModels: () => invoke<CustomModel[]>("custom_models"),
+  deleteCustomModel: (id: string) => invoke<void>("delete_custom_model", { id }),
+  writeTextFile: (path: string, text: string) => invoke<void>("write_text_file", { path, text }),
 };
 
 export const onProgress = (f: (p: Progress) => void): Promise<UnlistenFn> => listen<Progress>("download-progress", (e) => f(e.payload));
-export const onDictation = (f: (s: "start" | "stop") => void): Promise<UnlistenFn> => listen<"start" | "stop">("dictation", (e) => f(e.payload));
+export const onDictation = (f: (e: DictationEvent) => void): Promise<UnlistenFn> => listen<DictationEvent>("dictation", (e) => f(e.payload));
+export const onImport = (f: (p: ImportProgress) => void): Promise<UnlistenFn> => listen<ImportProgress>("import-progress", (e) => f(e.payload));
+
+/** "1:05" or "1:02:03" from milliseconds. */
+export const fmtTime = (ms: number) => {
+  const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${r}` : `${m}:${r}`;
+};
+export const noteText = (n: Note) => n.segments.map((s) => (s.speaker ? `${s.speaker}: ` : "") + s.text).join("\n\n");
 
 export const fmtSize = (b: number) => (!b ? "—" : b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`);
 export const SOURCE: Record<string, string> = { handy: "Handy", meetily: "Meetily", maatalu: "New in Maatalu" };

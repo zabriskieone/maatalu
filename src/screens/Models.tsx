@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, fmtSize, inApp, onProgress, SOURCE, type Kind, type ModelView, type Settings, type SystemInfo } from "../api";
+import { open } from "@tauri-apps/plugin-dialog";
+import { api, fmtSize, inApp, onProgress, SOURCE, type CustomModel, type Kind, type ModelView, type Settings, type SystemInfo } from "../api";
 import { Icon } from "../icons";
 
 const KINDS: [Kind, string][] = [["speech", "Speech to text"], ["speakers", "Speaker labels"], ["helper", "Helpers"], ["summary", "Summaries on this computer"], ["cloud", "Cloud, with your key"]];
@@ -12,7 +13,10 @@ export default function Models({ info, settings, save }: { info: SystemInfo | nu
   const [q, setQ] = useState("");
   const [progress, setProgress] = useState<Record<string, number>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const load = () => inApp && api.listModels().then(setModels);
+  const [custom, setCustom] = useState<CustomModel[]>([]);
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
+  const load = () => { if (inApp) { api.listModels().then(setModels); api.customModels().then(setCustom); } };
 
   useEffect(() => { load(); }, []);
   useEffect(() => {
@@ -42,14 +46,40 @@ export default function Models({ info, settings, save }: { info: SystemInfo | nu
     setProgress((x) => ({ ...x, [id]: 0 }));
     try { await api.downloadModel(id); } catch (e) { setErrors((x) => ({ ...x, [id]: String(e) })); setProgress(({ [id]: _, ...rest }) => rest); }
   };
-  const use = (m: ModelView) => settings && save({ ...settings, dictationModel: m.id });
+  const use = (id: string) => { if (settings) { save({ ...settings, dictationModel: id }); setTimeout(() => api.preloadModel(), 300); } };
+  const useForMeetings = (id: string) => settings && save({ ...settings, meetingModel: id });
+  const importOwn = async () => {
+    setImportError(null);
+    const picked = await open({ multiple: false, title: "Import a speech model", filters: [{ name: "GGUF speech model", extensions: ["gguf"] }] });
+    if (!picked || Array.isArray(picked)) return;
+    setImporting(true);
+    try { const id = await api.importModel(picked); load(); if (settings && !custom.length) use(id); } catch (e) { setImportError(String(e)); }
+    setImporting(false);
+  };
 
   return (
     <div className="wrap">
       <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-end" }}>
         <div><h1>Models</h1><p className="lede">Every model Handy and Meetily offer, in one place.{info ? ` Picked for this computer: ${info.appleSilicon ? "Apple silicon" : info.platform === "mac" ? "Intel Mac" : "Windows PC"}, ${Math.round(info.memoryGb)} GB memory.` : ""}</p></div>
-        <button className="btn" disabled title="Importing your own model arrives with the speech engine">Import your own model · next build</button>
+        <button className="btn" onClick={importOwn} disabled={!inApp || importing}>{importing ? "Checking the model…" : "Import your own model…"}</button>
       </div>
+      {importError && <div className="banner">{importError}</div>}
+      {custom.length > 0 && <section className="card" style={{ marginTop: 14 }}>
+        <h2>Your models</h2>
+        <p className="note" style={{ marginTop: 0 }}>Speech models you brought yourself, in GGUF format. They stay on this computer.</p>
+        <div className="mtable">{custom.map((c) => (
+          <div className="mrow" key={c.id}>
+            <div><b>{c.name}</b>
+              {settings?.dictationModel === c.id && <> <span className="pill go">Dictation model</span></>}
+              {settings?.meetingModel === c.id && <> <span className="pill go">Meetings and imports</span></>}</div>
+            <div className="msize">{fmtSize(c.sizeBytes)}</div>
+            <div className="mact" style={{ gap: 6 }}>
+              {settings?.dictationModel !== c.id && <button className="btn" onClick={() => use(c.id)}>Use for dictation</button>}
+              {settings?.meetingModel !== c.id && <button className="btn" onClick={() => useForMeetings(c.id)}>Meetings</button>}
+              <button className="btn" onClick={async () => { await api.deleteCustomModel(c.id); load(); }}>Remove</button>
+            </div>
+          </div>))}</div>
+      </section>}
       <div className="mbar">
         <div className="tabs" role="group" aria-label="Kind">
           {KINDS.map(([k, l]) => <button key={k} aria-pressed={kind === k} onClick={() => { setKind(k); setFilter("all"); }}>{l} <span className="n">{models.filter((m) => m.kind === k).length}</span></button>)}
@@ -67,6 +97,7 @@ export default function Models({ info, settings, save }: { info: SystemInfo | nu
               <div>
                 <b>{m.name}</b>{(rec.has(m.id) || m.recommended) && <> <span className="pill red">Recommended</span></>}
                 {settings?.dictationModel === m.id && <> <span className="pill go">Dictation model</span></>}
+                {settings?.meetingModel === m.id && <> <span className="pill go">Meetings and imports</span></>}
                 <span className="sub">{m.description}</span>
                 <span className="tags">
                   {m.family && <span className="pill">{m.family}</span>}
@@ -81,8 +112,11 @@ export default function Models({ info, settings, save }: { info: SystemInfo | nu
               <div className="msize">{fmtSize(m.sizeBytes)}</div>
               <div className="mact">
                 {m.kind === "cloud" ? <span className="pill">Your key · 0.3</span>
-                  : m.installed ? (m.kind === "speech" && m.runsHere && settings?.dictationModel !== m.id
-                    ? <button className="btn" onClick={() => use(m)}>Use for dictation</button>
+                  : m.installed ? (m.kind === "speech" && m.runsHere
+                    ? <span className="row" style={{ gap: 6 }}>
+                        {settings?.dictationModel !== m.id ? <button className="btn" onClick={() => use(m.id)}>Use for dictation</button> : <span className="pill go"><Icon name="check" size={14} />Ready</span>}
+                        {settings?.meetingModel !== m.id && <button className="btn" title="Used for meetings and imported recordings" onClick={() => useForMeetings(m.id)}>Meetings</button>}
+                      </span>
                     : <span className="pill go"><Icon name="check" size={14} />Ready</span>)
                   : p !== undefined ? <span className="prog" title={`${p}%`}><i style={{ width: `${p}%` }} /></span>
                   : m.download ? <button className="btn" onClick={() => get(m.id)}><Icon name="download" />Get</button>

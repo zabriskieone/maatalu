@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "What Maatalu's main window may do.",
   "windows": ["main"],
-  "permissions": ["core:default", "opener:default", "global-shortcut:default"]
+  "permissions": ["core:default", "opener:default", "global-shortcut:default", "dialog:default"]
 }

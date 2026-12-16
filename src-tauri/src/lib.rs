@@ -1,27 +1,69 @@
-//! The Maatalu app: the window, the dictation shortcut, and the commands the interface calls.
-//! The logic lives in `maatalu-core`; this file connects it to the system.
+//! The Maatalu app: the window, the menu-bar icon, the dictation shortcut, and the commands the
+//! interface calls. The logic lives in `maatalu-core`; this file connects it to the system.
+
+mod importer;
+mod paster;
+mod recorder;
+mod speech;
 
 use maatalu_core::catalog::{Catalog, Hardware, Kind, Model, Recommendation};
 use maatalu_core::cleanup;
 use maatalu_core::history::{self, Dictation};
-use maatalu_core::settings::Settings;
+use maatalu_core::library::{self, Note, Segment, Source};
+use maatalu_core::settings::{Mode, Settings};
 use maatalu_core::shortcut::{Check, Platform, Shortcut};
 use serde::Serialize;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+struct Recording {
+    started: Instant,
+    app: paster::FrontApp,
+}
 
 struct AppState {
     catalog: Catalog,
     settings: Mutex<Settings>,
     data_dir: PathBuf,
+    mic: recorder::Mic,
+    engine: Arc<speech::Engine>,
+    recording: Mutex<Option<Recording>>,
+    /// True while a dictation is being transcribed and pasted.
+    busy: Arc<AtomicBool>,
 }
 
 impl AppState {
     fn settings_path(&self) -> PathBuf { self.data_dir.join("settings.json") }
     fn history_path(&self) -> PathBuf { self.data_dir.join("history.jsonl") }
     fn models_dir(&self) -> PathBuf { self.data_dir.join("models") }
+    fn library_dir(&self) -> PathBuf { self.data_dir.join("library") }
+    fn custom_dir(&self) -> PathBuf { self.data_dir.join("models").join("custom") }
+
+    /// The file for a model id: a catalogue download, or one you imported ("custom:<file>").
+    fn model_file(&self, id: &str) -> Result<PathBuf, String> {
+        if let Some(name) = id.strip_prefix("custom:") {
+            let p = self.custom_dir().join(name);
+            return if p.exists() { Ok(p) } else { Err("That imported model isn't on this computer any more.".into()) };
+        }
+        let m = self.catalog.get(id).ok_or("Pick a speech model in Models first.")?;
+        if !m.runs_in_this_version() { return Err(format!("{} doesn't run in this version yet. Pick another in Models.", m.name)); }
+        let d = m.download.as_ref().ok_or("This model has nothing to download.")?;
+        let p = self.models_dir().join(&d.filename);
+        if p.exists() { Ok(p) } else { Err(format!("Download {} in Models first.", m.name)) }
+    }
+}
+
+fn now_secs() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+fn new_id() -> String {
+    let n = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    format!("{n:x}")
 }
 
 fn platform() -> Platform {
@@ -66,6 +108,149 @@ struct Progress {
     total: u64,
     done: bool,
     error: Option<String>,
+}
+
+/// Sent as "dictation" events to the window and reflected in the menu-bar icon.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DictationEvent {
+    /// "listening", "transcribing", "done" or "error".
+    state: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    outcome: Option<paster::Outcome>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    message: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    app: Option<String>,
+}
+
+impl DictationEvent {
+    fn state(state: &'static str) -> Self { DictationEvent { state, text: None, outcome: None, message: None, app: None } }
+    fn error(message: String) -> Self { DictationEvent { message: Some(message), ..Self::state("error") } }
+}
+
+fn announce(app: &AppHandle, e: DictationEvent) {
+    set_tray_state(app, e.state);
+    let _ = app.emit("dictation", e);
+}
+
+// MARK: dictation
+
+/// Starts listening, remembering which app had focus so the text goes back there.
+fn begin_dictation(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if state.busy.load(Ordering::SeqCst) || state.recording.lock().unwrap().is_some() { return; }
+    let front = paster::front_app();
+    match state.mic.start() {
+        Ok(_) => {
+            *state.recording.lock().unwrap() = Some(Recording { started: Instant::now(), app: front.clone() });
+            announce(app, DictationEvent { app: Some(front.name), ..DictationEvent::state("listening") });
+        }
+        Err(e) => announce(app, DictationEvent::error(e)),
+    }
+}
+
+/// Stops listening, then transcribes, tidies and delivers the text on a worker thread.
+fn end_dictation(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let Some(rec) = state.recording.lock().unwrap().take() else { return };
+    let pcm = match state.mic.stop() {
+        Ok(p) => p,
+        Err(e) => return announce(app, DictationEvent::error(e)),
+    };
+    let duration_ms = rec.started.elapsed().as_millis() as u64;
+    let settings = state.settings.lock().unwrap().clone();
+    let model_file = state.model_file(&settings.dictation_model);
+    let (engine, busy, history_path, library_dir) = (state.engine.clone(), state.busy.clone(), state.history_path(), state.library_dir());
+    busy.store(true, Ordering::SeqCst);
+    announce(app, DictationEvent::state("transcribing"));
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let result = model_file.and_then(|path| engine.transcribe(&path, &pcm, &settings.language, &settings.cleanup.custom_words, false));
+        busy.store(false, Ordering::SeqCst);
+        let heard = match result {
+            Ok(h) => h,
+            Err(e) => return announce(&app, DictationEvent::error(e)),
+        };
+        let text = cleanup::clean(&heard.text, &settings.cleanup);
+        if text.is_empty() {
+            return announce(&app, DictationEvent { message: Some("Didn't catch any words.".into()), ..DictationEvent::state("done") });
+        }
+        let plan = settings.paste.plan(&rec.app.id, paster::secure_field());
+        let outcome = paster::deliver(&text, plan);
+        if outcome == paster::Outcome::Failed {
+            // Next time, type into this app instead of pasting.
+            let state = app.state::<AppState>();
+            let mut s = state.settings.lock().unwrap();
+            if let maatalu_core::paste::Plan::Use(m) = plan { s.paste.learn_failure(&rec.app.id, m); }
+            let _ = s.save(&state.settings_path());
+        }
+        let id = new_id();
+        let _ = history::append(&history_path, &Dictation { id: id.clone(), text: text.clone(), app: rec.app.name.clone(), at: now_secs(), model: settings.dictation_model.clone(), duration_ms });
+        let _ = library::save(&library_dir, &Note {
+            title: Note::title_from(&text), id, source: Source::Dictation, created: now_secs(), duration_ms,
+            model: settings.dictation_model.clone(), file_name: String::new(),
+            segments: vec![Segment { start_ms: 0, end_ms: duration_ms, speaker: None, text: text.clone() }],
+        });
+        let message = match (outcome, plan) {
+            (_, maatalu_core::paste::Plan::SecureField) => Some("A password field had focus, so the text is on the clipboard instead.".into()),
+            (paster::Outcome::NeedsPermission, _) => Some("Allow Maatalu under Privacy & Security → Accessibility so it can paste for you. This time the text is on the clipboard.".into()),
+            (paster::Outcome::Failed, _) => Some("Couldn't paste, so the text is on the clipboard. Next time Maatalu will type it in this app.".into()),
+            (paster::Outcome::Copied, _) => Some("Copied. Paste it where you like.".into()),
+            _ => None,
+        };
+        announce(&app, DictationEvent { text: Some(text), outcome: Some(outcome), message, app: Some(rec.app.name), ..DictationEvent::state("done") });
+    });
+}
+
+fn on_shortcut(app: &AppHandle, pressed: bool) {
+    let state = app.state::<AppState>();
+    let mode = state.settings.lock().unwrap().mode;
+    let recording = state.recording.lock().unwrap().is_some();
+    match (mode, pressed, recording) {
+        (Mode::Hold, true, false) | (Mode::Toggle, true, false) => begin_dictation(app),
+        (Mode::Hold, false, true) | (Mode::Toggle, true, true) => end_dictation(app),
+        _ => {}
+    }
+}
+
+// MARK: menu-bar icon
+
+fn set_tray_state(app: &AppHandle, state: &str) {
+    if let Some(tray) = app.tray_by_id("main") {
+        let tip = match state {
+            "listening" => "Maatalu · listening",
+            "transcribing" => "Maatalu · writing it down",
+            _ => "Maatalu",
+        };
+        let _ = tray.set_tooltip(Some(tip));
+        #[cfg(target_os = "macos")]
+        let _ = tray.set_title(if state == "listening" { Some("●") } else { None });
+    }
+}
+
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+    use tauri::tray::TrayIconBuilder;
+    let open = MenuItem::with_id(app, "open", "Open Maatalu", true, None::<&str>)?;
+    let dictate = MenuItem::with_id(app, "dictate", "Start or stop dictation", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Maatalu", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &dictate, &PredefinedMenuItem::separator(app)?, &quit])?;
+    let mut builder = TrayIconBuilder::with_id("main").tooltip("Maatalu").menu(&menu).show_menu_on_left_click(true)
+        .on_menu_event(|app, e| match e.id.as_ref() {
+            "open" => if let Some(w) = app.get_webview_window("main") { let _ = w.show(); let _ = w.set_focus(); },
+            "dictate" => {
+                let recording = app.state::<AppState>().recording.lock().unwrap().is_some();
+                if recording { end_dictation(app) } else { begin_dictation(app) }
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        });
+    if let Some(icon) = app.default_window_icon() { builder = builder.icon(icon.clone()); }
+    builder.build(app)?;
+    Ok(())
 }
 
 // MARK: commands
@@ -185,21 +370,160 @@ fn clean_text(state: State<AppState>, text: String) -> String {
 }
 
 #[tauri::command]
+fn toggle_dictation(app: AppHandle, state: State<AppState>) {
+    let recording = state.recording.lock().unwrap().is_some();
+    if recording { end_dictation(&app) } else { begin_dictation(&app) }
+}
+
+#[tauri::command]
+fn mic_level(state: State<AppState>) -> f32 {
+    state.mic.level()
+}
+
+/// Loads the dictation model in the background so the first dictation is quick.
+#[tauri::command]
+fn preload_model(state: State<AppState>) {
+    let id = state.settings.lock().unwrap().dictation_model.clone();
+    if let Ok(path) = state.model_file(&id) {
+        let engine = state.engine.clone();
+        std::thread::spawn(move || { let _ = engine.preload(&path); });
+    }
+}
+
+#[tauri::command]
+fn library_list(state: State<AppState>) -> Vec<Note> {
+    library::list(&state.library_dir())
+}
+
+#[tauri::command]
+fn library_delete(state: State<AppState>, id: String) -> Result<(), String> {
+    library::delete(&state.library_dir(), &id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn library_rename(state: State<AppState>, id: String, title: String) -> Result<(), String> {
+    let dir = state.library_dir();
+    let mut note = library::list(&dir).into_iter().find(|n| n.id == id).ok_or("That note is gone.")?;
+    note.title = title.trim().chars().take(120).collect();
+    library::save(&dir, &note).map_err(|e| e.to_string())
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ImportProgress {
+    file: String,
+    /// 0–1
+    done: f32,
+    finished: bool,
+    error: Option<String>,
+    note_id: Option<String>,
+}
+
+/// Imports audio, video and transcript files into the Library. Audio is transcribed with the
+/// chosen model (`model` may be empty for the meeting model). Progress arrives as
+/// "import-progress" events, one file at a time.
+#[tauri::command]
+fn import_files(app: AppHandle, state: State<AppState>, paths: Vec<String>, model: Option<String>, language: Option<String>) -> Result<(), String> {
+    let settings = state.settings.lock().unwrap().clone();
+    let model_id = model.filter(|m| !m.is_empty()).unwrap_or(settings.meeting_model.clone());
+    let language = language.unwrap_or(settings.language.clone());
+    let needs_model = paths.iter().any(|p| library::import_kind(p) == Some(Source::ImportedAudio));
+    let model_file = if needs_model { Some(state.model_file(&model_id)?) } else { None };
+    let (engine, dir, words) = (state.engine.clone(), state.library_dir(), settings.cleanup.custom_words.clone());
+    std::thread::spawn(move || {
+        for p in paths {
+            let path = PathBuf::from(&p);
+            let file = path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+            let send = |done: f32, finished: bool, error: Option<String>, note_id: Option<String>| {
+                let _ = app.emit("import-progress", ImportProgress { file: file.clone(), done, finished, error, note_id });
+            };
+            send(0.0, false, None, None);
+            let result: Result<Note, String> = (|| {
+                let stem = path.file_stem().map(|f| f.to_string_lossy().into_owned()).unwrap_or_else(|| "Imported".into());
+                match library::import_kind(&file) {
+                    Some(Source::ImportedText) => {
+                        let text = std::fs::read_to_string(&path).map_err(|e| format!("Couldn't read the file: {e}"))?;
+                        let segments = library::parse_transcript(&file, &text);
+                        if segments.is_empty() { return Err("There's no text in this file.".into()); }
+                        let duration_ms = segments.iter().map(|s| s.end_ms).max().unwrap_or(0);
+                        Ok(Note { id: new_id(), title: stem, source: Source::ImportedText, created: now_secs(), duration_ms, model: String::new(), file_name: file.clone(), segments })
+                    }
+                    Some(_) => {
+                        let pcm = importer::load_audio(&path)?;
+                        let mf = model_file.as_ref().ok_or("No model")?;
+                        let heard = engine.transcribe_long(mf, &pcm, &language, &words, true, |d| send(d * 0.99, false, None, None))?;
+                        if heard.segments.is_empty() { return Err("Didn't hear any speech in this file.".into()); }
+                        let duration_ms = (pcm.len() as u64 * 1000) / importer::RATE as u64;
+                        Ok(Note { id: new_id(), title: stem, source: Source::ImportedAudio, created: now_secs(), duration_ms, model: model_id.clone(), file_name: file.clone(), segments: heard.segments })
+                    }
+                    None => Err("Maatalu can't import this kind of file.".into()),
+                }
+            })();
+            match result.and_then(|n| library::save(&dir, &n).map(|_| n.id).map_err(|e| e.to_string())) {
+                Ok(id) => send(1.0, true, None, Some(id)),
+                Err(e) => send(1.0, true, Some(e), None),
+            }
+        }
+    });
+    Ok(())
+}
+
+/// Copies your own GGUF model into Maatalu so it appears in Models as "custom:<file>".
+#[tauri::command]
+fn import_model(state: State<AppState>, path: String) -> Result<String, String> {
+    let src = PathBuf::from(&path);
+    let name = src.file_name().ok_or("Pick a model file.")?.to_string_lossy().into_owned();
+    if !name.to_ascii_lowercase().ends_with(".gguf") {
+        return Err("Maatalu runs speech models in GGUF format (the format transcribe.cpp and Handy use).".into());
+    }
+    // Make sure it really is a speech model before keeping it.
+    transcribe_cpp::Model::load(&src).map_err(|e| format!("This file isn't a speech model Maatalu can run: {e}"))?;
+    let dir = state.custom_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::copy(&src, dir.join(&name)).map_err(|e| format!("Couldn't copy the model: {e}"))?;
+    Ok(format!("custom:{name}"))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CustomModel { id: String, name: String, size_bytes: u64 }
+
+#[tauri::command]
+fn custom_models(state: State<AppState>) -> Vec<CustomModel> {
+    std::fs::read_dir(state.custom_dir()).map(|rd| rd.filter_map(|e| e.ok()).filter_map(|e| {
+        let name = e.file_name().to_string_lossy().into_owned();
+        name.ends_with(".gguf").then(|| CustomModel { id: format!("custom:{name}"), size_bytes: e.metadata().map(|m| m.len()).unwrap_or(0), name })
+    }).collect()).unwrap_or_default()
+}
+
+#[tauri::command]
+fn delete_custom_model(state: State<AppState>, id: String) -> Result<(), String> {
+    let name = id.strip_prefix("custom:").ok_or("Not an imported model")?;
+    if name.contains(['/', '\\']) { return Err("Bad name".into()); }
+    state.engine.unload();
+    std::fs::remove_file(state.custom_dir().join(name)).map_err(|e| e.to_string())
+}
+
+/// Saves an export where you chose in the Save dialog.
+#[tauri::command]
+fn write_text_file(path: String, text: String) -> Result<(), String> {
+    std::fs::write(&path, text).map_err(|e| format!("Couldn't save the file: {e}"))
+}
+
+#[tauri::command]
 fn speech_model_count(state: State<AppState>) -> usize {
     state.catalog.of_kind(Kind::Speech).count()
 }
 
 // MARK: dictation shortcut
 
-/// Registers the dictation shortcut. Pressing and releasing it sends "dictation" events
-/// ("start" / "stop") to the window; the speech engine listens for them.
+/// Registers the dictation shortcut: hold to talk, or tap to start and stop, per Settings.
 fn register_shortcut(app: &AppHandle, old: Option<&Shortcut>, new: &Shortcut) -> Result<(), String> {
     let gs = app.global_shortcut();
     if let Some(old) = old { let _ = gs.unregister(old.accelerator().as_str()); }
     let accel = new.accelerator();
     gs.on_shortcut(accel.as_str(), |app, _sc, event| {
-        let state = match event.state() { ShortcutState::Pressed => "start", ShortcutState::Released => "stop" };
-        let _ = app.emit("dictation", state);
+        on_shortcut(app, event.state() == ShortcutState::Pressed);
     })
     .map_err(|e| format!("Couldn't use {accel} as the shortcut: {e}. Another app may already use it."))
 }
@@ -207,15 +531,20 @@ fn register_shortcut(app: &AppHandle, old: Option<&Shortcut>, new: &Shortcut) ->
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
             let data_dir = app.path().app_data_dir().expect("an app data folder");
             let settings = Settings::load(&data_dir.join("settings.json"));
             let shortcut = settings.shortcut.clone();
             let days = settings.keep_history_days;
-            app.manage(AppState { catalog: Catalog::bundled(), settings: Mutex::new(settings), data_dir: data_dir.clone() });
-            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-            let _ = history::prune(&data_dir.join("history.jsonl"), days, now);
+            app.manage(AppState {
+                catalog: Catalog::bundled(), settings: Mutex::new(settings), data_dir: data_dir.clone(),
+                mic: recorder::Mic::spawn(), engine: Arc::new(speech::Engine::default()),
+                recording: Mutex::new(None), busy: Arc::new(AtomicBool::new(false)),
+            });
+            let _ = history::prune(&data_dir.join("history.jsonl"), days, now_secs());
+            if let Err(e) = build_tray(app) { eprintln!("Couldn't add the menu-bar icon: {e}"); }
             if let Err(e) = register_shortcut(app.handle(), None, &shortcut) {
                 eprintln!("{e}");
             }
@@ -223,8 +552,39 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             system_info, get_settings, save_settings, check_shortcut, display_shortcut, list_models,
-            delete_model, download_model, recent_dictations, clean_text, speech_model_count
+            delete_model, download_model, recent_dictations, clean_text, speech_model_count,
+            toggle_dictation, mic_level, preload_model, library_list, library_delete, library_rename,
+            import_files, import_model, custom_models, delete_custom_model, write_text_file
         ])
         .run(tauri::generate_context!())
         .expect("Maatalu failed to start");
+}
+
+/// End-to-end checks of the speech engine on real files. They need a model and a recording, so
+/// they only run when MAATALU_TEST_MODEL and MAATALU_TEST_AUDIO point at them.
+#[cfg(test)]
+mod engine_tests {
+    use super::*;
+
+    fn inputs() -> Option<(PathBuf, PathBuf)> {
+        Some((std::env::var_os("MAATALU_TEST_MODEL")?.into(), std::env::var_os("MAATALU_TEST_AUDIO")?.into()))
+    }
+
+    #[test]
+    fn transcribes_a_file() {
+        let Some((model, audio)) = inputs() else { return };
+        let pcm = importer::load_audio(&audio).expect("audio loads");
+        assert!(pcm.len() > 16_000, "decoded {} samples", pcm.len());
+        let engine = speech::Engine::default();
+        engine.preload(&model).unwrap();
+        println!("limits: {}", engine.describe());
+        let heard = engine.transcribe(&model, &pcm, "auto", &[], false).expect("transcribes");
+        println!("heard: {}", heard.text);
+        let words = heard.text.to_lowercase();
+        assert!(words.contains("test") || words.contains("quick"), "unexpected: {}", heard.text);
+        let mut steps = 0;
+        let long = engine.transcribe_long(&model, &pcm, &std::env::var("MAATALU_TEST_LANG").unwrap_or("auto".into()), &[], true, |_| steps += 1).expect("long transcribes");
+        assert!(steps >= 1 && !long.segments.is_empty());
+        println!("segments: {} long: {}", long.segments.len(), long.text.chars().take(160).collect::<String>());
+    }
 }

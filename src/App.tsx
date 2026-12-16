@@ -58,7 +58,7 @@ export default function App() {
         {!inApp && <div className="wrap"><div className="banner">This is the interface on its own. Run it inside Maatalu (npm run tauri dev) to use your settings and models.</div></div>}
         {error && <div className="wrap" style={{ paddingBottom: 0 }}><div className="banner">{error}</div></div>}
         {route === "dictate" && <Dictate settings={settings} save={save} />}
-        {route === "library" && <Library />}
+        {route === "library" && <Library settings={settings} />}
         {route === "meeting" && <Soon title="Meetings" release="0.2" text="Record your microphone and the meeting's audio, with a consent note before every recording, a live transcript, speakers told apart, and export to Markdown and PDF." />}
         {route === "ask" && <Soon title="Ask your meetings" release="0.3" text="Ask questions of everything you've recorded and get answers that quote the moment they came from. Summaries and action items arrive with it." />}
         {route === "models" && <Models info={info} settings={settings} save={save} />}

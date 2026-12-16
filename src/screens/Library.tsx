@@ -1,24 +1,116 @@
-import { useEffect, useState } from "react";
-import { api, inApp, type Dictation } from "../api";
+import { useEffect, useMemo, useState } from "react";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import { api, fmtTime, inApp, noteText, onImport, type ImportProgress, type Note, type NoteSource, type Settings } from "../api";
 import { Icon } from "../icons";
 
-export default function Library() {
-  const [all, setAll] = useState<Dictation[]>([]);
+const KIND: Record<NoteSource, string> = { dictation: "Dictation", importedAudio: "Transcribed file", importedText: "Imported notes", meeting: "Meeting" };
+const AUDIO = ["mp3", "m4a", "wav", "aac", "flac", "ogg", "aiff", "aif", "mp4", "mov", "caf"];
+const TEXT = ["txt", "md", "srt", "vtt"];
+
+function toSrt(n: Note) {
+  const t = (ms: number) => { const d = new Date(ms); return `${String(Math.floor(ms / 3600000)).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}:${String(d.getUTCSeconds()).padStart(2, "0")},${String(d.getUTCMilliseconds()).padStart(3, "0")}`; };
+  return n.segments.map((s, i) => `${i + 1}\n${t(s.startMs)} --> ${t(s.endMs)}\n${s.speaker ? `${s.speaker}: ` : ""}${s.text}\n`).join("\n");
+}
+function toMarkdown(n: Note) {
+  const when = new Date(n.created * 1000).toLocaleString();
+  const body = n.segments.map((s) => (s.endMs ? `**${fmtTime(s.startMs)}** ` : "") + (s.speaker ? `**${s.speaker}:** ` : "") + s.text).join("\n\n");
+  return `# ${n.title}\n\n_${KIND[n.source]} · ${when}${n.model ? ` · ${n.model}` : ""}_\n\n${body}\n`;
+}
+
+export default function Library({ settings }: { settings: Settings | null }) {
+  const [all, setAll] = useState<Note[]>([]);
   const [q, setQ] = useState("");
-  useEffect(() => { if (inApp) api.recentDictations(500).then(setAll); }, []);
-  const shown = all.filter((d) => !q || d.text.toLowerCase().includes(q.toLowerCase()));
+  const [sel, setSel] = useState<string | null>(null);
+  const [imports, setImports] = useState<Record<string, ImportProgress>>({});
+  const [copied, setCopied] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const reload = () => inApp && api.libraryList().then((n) => { setAll(n); setSel((s) => s ?? n[0]?.id ?? null); });
+  useEffect(() => { reload(); }, []);
+  useEffect(() => {
+    if (!inApp) return;
+    const un = onImport((p) => {
+      setImports((x) => ({ ...x, [p.file]: p }));
+      if (p.finished && p.noteId) { reload(); setSel(p.noteId); }
+    });
+    return () => { un.then((f) => f()); };
+  }, []);
+
+  const shown = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    return all.filter((n) => !t || n.title.toLowerCase().includes(t) || n.segments.some((s) => s.text.toLowerCase().includes(t)));
+  }, [all, q]);
+  const note = all.find((n) => n.id === sel) ?? null;
+
+  const doImport = async () => {
+    setProblem(null);
+    const picked = await open({ multiple: true, title: "Import into Maatalu", filters: [{ name: "Audio, video and transcripts", extensions: [...AUDIO, ...TEXT] }] });
+    const paths = Array.isArray(picked) ? picked : picked ? [picked] : [];
+    if (!paths.length) return;
+    try { await api.importFiles(paths); } catch (e) { setProblem(String(e)); }
+  };
+  const doExport = async (n: Note, kind: "md" | "txt" | "srt") => {
+    const path = await save({ defaultPath: `${n.title.replace(/[\\/:*?"<>|]/g, "-")}.${kind}`, filters: [{ name: kind.toUpperCase(), extensions: [kind] }] });
+    if (!path) return;
+    const body = kind === "md" ? toMarkdown(n) : kind === "srt" ? toSrt(n) : noteText(n);
+    try { await api.writeTextFile(path, body); } catch (e) { setProblem(String(e)); }
+  };
+  const copy = async (n: Note) => { await navigator.clipboard.writeText(noteText(n)); setCopied(true); setTimeout(() => setCopied(false), 1500); };
+  const remove = async (n: Note) => {
+    if (!confirm(`Delete "${n.title}"? This can't be undone.`)) return;
+    await api.libraryDelete(n.id); setSel(null); reload();
+  };
+  const rename = async (n: Note) => {
+    const t = prompt("Rename this note", n.title);
+    if (t && t.trim()) { await api.libraryRename(n.id, t); reload(); }
+  };
+
+  const active = Object.values(imports).filter((p) => !p.finished || p.error);
   return (
     <div className="wrap">
-      <h1>Library</h1>
-      <p className="lede">Every dictation, searchable. Meetings join them in 0.2. Nothing is uploaded.</p>
-      <label className="msearch" style={{ marginTop: 18 }}><Icon name="search" /><input placeholder="Search your dictations" value={q} onChange={(e) => setQ(e.target.value)} /></label>
-      <div className="list" style={{ marginTop: 14 }}>
-        {shown.map((d) => (
-          <div className="item" key={d.id}><span className="ico"><Icon name="dictate" /></span>
-            <span><b>{d.app || "Dictation"}</b><span>{d.text}</span></span>
-            <span className="meta">{new Date(d.at * 1000).toLocaleDateString()}</span></div>
-        ))}
-        {!shown.length && <p className="empty">{all.length ? "Nothing matches." : "No dictations yet."}</p>}
+      <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-end" }}>
+        <div><h1>Library</h1><p className="lede">Every dictation and import, searchable, on this computer only.</p></div>
+        <button className="btn pri" onClick={doImport} disabled={!inApp}>Import…</button>
+      </div>
+      <p className="note" style={{ marginTop: 6 }}>Import audio or video (MP3, M4A, WAV, MP4, MOV…) to transcribe it with your meeting model{settings ? ` (${settings.meetingModel})` : ""}, or bring in transcripts and notes (TXT, Markdown, SRT, VTT).</p>
+      {problem && <div className="banner">{problem}</div>}
+      {active.length > 0 && <div className="imports">{active.map((p) => (
+        <div key={p.file} className={`imp ${p.error ? "err" : ""}`}>
+          <span><b>{p.file}</b><br /><span>{p.error ?? (p.done > 0 ? "Transcribing…" : "Reading the file…")}</span></span>
+          {p.error ? <button className="btn" onClick={() => setImports(({ [p.file]: _, ...rest }) => rest)}>Dismiss</button> : <div className="bar"><i style={{ width: `${Math.round(p.done * 100)}%` }} /></div>}
+        </div>))}</div>}
+      <div className="lib">
+        <div>
+          <label className="msearch"><Icon name="search" /><input placeholder="Search every note" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+          <div className="list" style={{ marginTop: 10 }}>
+            {shown.map((n) => (
+              <div className="item" key={n.id} role="button" tabIndex={0} aria-current={n.id === sel} onClick={() => setSel(n.id)} onKeyDown={(e) => e.key === "Enter" && setSel(n.id)}>
+                <span className="ico"><Icon name={n.source === "dictation" ? "dictate" : "library"} /></span>
+                <span><b>{n.title}</b><span>{KIND[n.source]}{n.durationMs ? ` · ${fmtTime(n.durationMs)}` : ""}</span></span>
+                <span className="meta">{new Date(n.created * 1000).toLocaleDateString()}</span>
+              </div>))}
+            {!shown.length && <p className="empty">{all.length ? "Nothing matches." : "Nothing here yet. Dictate, or import a recording or transcript."}</p>}
+          </div>
+        </div>
+        <div className="note-view">
+          {note ? <>
+            <h2>{note.title}</h2>
+            <p className="note" style={{ marginTop: 0 }}>{KIND[note.source]} · {new Date(note.created * 1000).toLocaleString()}{note.model ? ` · ${note.model}` : ""}{note.fileName ? ` · ${note.fileName}` : ""}</p>
+            <div className="row" style={{ gap: 8, margin: "12px 0 8px", flexWrap: "wrap" }}>
+              <button className="btn" onClick={() => copy(note)}>{copied ? "Copied" : "Copy text"}</button>
+              <button className="btn" onClick={() => doExport(note, "md")}>Export Markdown</button>
+              <button className="btn" onClick={() => doExport(note, "txt")}>Text</button>
+              {note.segments.some((s) => s.endMs > 0) && <button className="btn" onClick={() => doExport(note, "srt")}>Subtitles (SRT)</button>}
+              <button className="btn" onClick={() => rename(note)}>Rename</button>
+              <button className="btn" onClick={() => remove(note)}>Delete</button>
+            </div>
+            {note.segments.map((s, i) => (
+              <div className="seg" key={i}>
+                <span className="ts">{s.endMs > 0 && note.source !== "dictation" ? fmtTime(s.startMs) : ""}</span>
+                <p style={{ margin: 0 }}>{s.speaker && <span className="spk">{s.speaker}</span>}{s.text}</p>
+              </div>))}
+          </> : <p className="empty">Pick a note to read it.</p>}
+        </div>
       </div>
     </div>
   );

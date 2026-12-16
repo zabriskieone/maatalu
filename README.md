@@ -14,13 +14,24 @@ optional and uses your own key.
 
 ## Status
 
-0.1 is being built. This first version has the app, its screens, the dictation shortcut (with
-checks for conflicts), every model from Handy and Meetily with downloads, clean-up, settings and
-history. Speech to text and pasting come next. See [docs/plan.md](docs/plan.md).
+0.1 is being built. Working now:
+
+- **Dictation:** hold (or tap) your shortcut in any app, speak, and the words are pasted where
+  your cursor is. Terminals get the text typed instead, password fields are never typed into, and
+  if a paste fails the text stays on your clipboard. A menu-bar icon shows when it's listening.
+- **Library:** every dictation, searchable, with copy and export (Markdown, text, SRT).
+- **Import:** bring in audio or video (MP3, M4A, WAV, MP4, MOV and more) to transcribe it, or
+  transcripts and notes (TXT, Markdown, SRT, VTT).
+- **Models:** every model from Handy and Meetily, downloads checked against their SHA-256, and
+  your own GGUF speech models.
+
+Still to come in 0.1: the floating listening pill, sounds, open at login. See [docs/plan.md](docs/plan.md).
 
 ## Build it
 
-You need [Rust](https://rustup.rs), Node 22 and, on Linux, Tauri's [system libraries](https://v2.tauri.app/start/prerequisites/).
+You need [Rust](https://rustup.rs), Node 22, [CMake](https://cmake.org) (transcribe.cpp is
+compiled from source) and, on Linux, Tauri's [system libraries](https://v2.tauri.app/start/prerequisites/)
+plus `libpulse-dev` and `libasound2-dev` for the microphone.
 
 ```
 npm ci
@@ -29,12 +40,18 @@ npm run tauri build    # make an installer
 cargo test -p maatalu-core
 ```
 
+To check the speech engine end to end, point it at a model and a recording:
+
+```
+MAATALU_TEST_MODEL=whisper-tiny.en-Q8_0.gguf MAATALU_TEST_AUDIO=hello.mp3 cargo test -p maatalu engine_tests -- --nocapture
+```
+
 ## Layout
 
 | Folder | What's in it |
 |---|---|
-| `crates/maatalu-core` | The logic, tested without the interface: model catalogue and recommendations, shortcuts, pasting, clean-up, settings, history |
-| `src-tauri` | The app: window, dictation shortcut, model downloads, and the commands the interface calls |
+| `crates/maatalu-core` | The logic, tested without the interface: model catalogue and recommendations, shortcuts, paste rules, clean-up, settings, history, the Library and transcript formats, audio splitting |
+| `src-tauri` | The app: microphone (`recorder.rs`), speech engine (`speech.rs`), pasting (`paster.rs`), file import (`importer.rs`), menu-bar icon, model downloads, and the commands the interface calls |
 | `src` | The interface (React) |
 | `tools` | `build_catalog.py`, which builds the model catalogue from Handy's and Meetily's lists |
 

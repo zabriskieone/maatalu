@@ -1,0 +1,133 @@
+//! Turning audio into words with transcribe.cpp. The chosen model stays loaded between
+//! dictations, because loading it is the slow part; a session (the model's working memory) is
+//! kept with it.
+
+use maatalu_core::library::Segment;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use transcribe_cpp::{Feature, Model, RunOptions, Session, TimestampKind};
+
+/// The longest piece sent to a model at once: 28 seconds of 16 kHz audio.
+const PIECE: usize = 16_000 * 28;
+
+struct Loaded {
+    path: PathBuf,
+    model: Model,
+    session: Session,
+}
+
+/// What a transcription produced.
+pub struct Heard {
+    pub text: String,
+    pub segments: Vec<Segment>,
+}
+
+#[derive(Default)]
+pub struct Engine {
+    loaded: Mutex<Option<Loaded>>,
+}
+
+impl Engine {
+    /// Loads a model file ahead of time so the first dictation is quick.
+    pub fn preload(&self, path: &Path) -> Result<(), String> {
+        let mut slot = self.loaded.lock().unwrap();
+        if slot.as_ref().is_some_and(|l| l.path == path) { return Ok(()); }
+        *slot = None; // free the old model before loading the new one
+        let model = Model::load(path).map_err(|e| format!("Couldn't load the model: {e}"))?;
+        let session = model.session().map_err(|e| format!("Couldn't start the model: {e}"))?;
+        *slot = Some(Loaded { path: path.to_path_buf(), model, session });
+        Ok(())
+    }
+
+    /// The loaded model's architecture and limits, for diagnostics in tests.
+    #[cfg(test)]
+    pub fn describe(&self) -> String {
+        let slot = self.loaded.lock().unwrap();
+        let Some(l) = slot.as_ref() else { return "no model".into() };
+        let lim = l.session.limits().ok();
+        format!("{} max_audio_ms={:?} n_ctx={:?}", l.model.arch(), lim.as_ref().map(|x| x.effective_max_audio_ms), lim.as_ref().map(|x| x.effective_n_ctx))
+    }
+
+    /// Frees the model's memory.
+    pub fn unload(&self) {
+        *self.loaded.lock().unwrap() = None;
+    }
+
+    /// Transcribes 16 kHz mono audio of any length. `language` is a code such as "en", or
+    /// "auto". Longer recordings are cut into pieces of under 28 seconds at quiet moments
+    /// (Whisper's own window is 30 seconds, and smaller models drift on longer pieces).
+    pub fn transcribe(&self, path: &Path, pcm: &[f32], language: &str, vocabulary: &[String], timestamps: bool) -> Result<Heard, String> {
+        self.transcribe_long(path, pcm, language, vocabulary, timestamps, |_| {})
+    }
+
+    /// As `transcribe`, reporting progress from 0 to 1 after each piece. Segment times are from
+    /// the start of the recording.
+    pub fn transcribe_long(&self, path: &Path, pcm: &[f32], language: &str, vocabulary: &[String], timestamps: bool, mut progress: impl FnMut(f32)) -> Result<Heard, String> {
+        if pcm.len() < 16_000 / 4 {
+            return Ok(Heard { text: String::new(), segments: vec![] });
+        }
+        self.preload(path)?;
+        let parts = maatalu_core::audio::split_at_quiet(pcm, 16_000, PIECE, 16_000 * 4);
+        let mut segments = Vec::new();
+        let mut texts = Vec::new();
+        for (i, (a, b)) in parts.iter().enumerate() {
+            let offset = (*a as u64 * 1000) / 16_000;
+            let heard = self.run_piece(&pcm[*a..*b], language, vocabulary, timestamps)?;
+            for mut s in heard.segments {
+                s.start_ms += offset;
+                s.end_ms += offset;
+                if !s.text.is_empty() { segments.push(s); }
+            }
+            if !heard.text.is_empty() { texts.push(heard.text); }
+            progress((i + 1) as f32 / parts.len() as f32);
+        }
+        Ok(Heard { text: texts.join(" "), segments })
+    }
+
+    /// One piece. If the model starts repeating itself, try again in two halves before giving
+    /// up on that stretch, so one bad moment doesn't lose a whole recording.
+    fn run_piece(&self, pcm: &[f32], language: &str, vocabulary: &[String], timestamps: bool) -> Result<Heard, String> {
+        match self.run_once(pcm, language, vocabulary, timestamps) {
+            Ok(h) => Ok(h),
+            Err(e) if e.contains("repeat") && pcm.len() > 16_000 * 4 => {
+                let mid = pcm.len() / 2;
+                let a = self.run_piece(&pcm[..mid], language, vocabulary, timestamps)?;
+                let mut b = self.run_piece(&pcm[mid..], language, vocabulary, timestamps)?;
+                let off = (mid as u64 * 1000) / 16_000;
+                for s in &mut b.segments { s.start_ms += off; s.end_ms += off; }
+                let text = [a.text, b.text].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ");
+                Ok(Heard { text, segments: a.segments.into_iter().chain(b.segments).collect() })
+            }
+            Err(e) if e.contains("repeat") => Ok(Heard { text: String::new(), segments: vec![] }),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn run_once(&self, pcm: &[f32], language: &str, vocabulary: &[String], timestamps: bool) -> Result<Heard, String> {
+        let mut slot = self.loaded.lock().unwrap();
+        let l = slot.as_mut().ok_or("No model is loaded.")?;
+        let caps = l.model.capabilities().map_err(|e| e.to_string())?;
+        let mut opts = RunOptions::default();
+        if language != "auto" && (caps.languages.is_empty() || caps.languages.iter().any(|c| c == language)) {
+            opts.language = Some(language.to_string());
+        }
+        if l.model.supports(Feature::Vocabulary) {
+            opts.vocabulary = vocabulary.to_vec();
+        }
+        // Imports need times for each paragraph. Dictation leaves the model's own default:
+        // Whisper transcribes less reliably with its timestamps switched off.
+        if timestamps && caps.max_timestamp_kind != TimestampKind::None { opts.timestamps = TimestampKind::Segment; }
+        let t = l.session.run(pcm, &opts).map_err(|e| format!("Transcription failed: {e}"))?;
+        let segments = if t.segments.is_empty() {
+            vec![Segment { start_ms: 0, end_ms: (pcm.len() as u64 * 1000) / 16_000, speaker: None, text: t.text.trim().to_string() }]
+        } else {
+            t.segments.iter().map(|s| Segment {
+                start_ms: s.t0_ms.max(0) as u64,
+                end_ms: s.t1_ms.max(0) as u64,
+                speaker: (s.speaker_id > 0).then(|| format!("Speaker {}", s.speaker_id)),
+                text: s.text.trim().to_string(),
+            }).collect()
+        };
+        Ok(Heard { text: t.text.trim().to_string(), segments })
+    }
+}

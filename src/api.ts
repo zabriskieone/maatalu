@@ -20,6 +20,9 @@ export interface Settings {
   sounds: boolean;
   theme: "light" | "dark" | "automatic";
   keepHistoryDays: number;
+  meetingAudio: "both" | "micOnly" | "systemOnly";
+  keepMeetingAudio: boolean;
+  labelSpeakers: boolean;
 }
 export type Kind = "speech" | "speakers" | "helper" | "summary" | "cloud";
 export interface ModelView {
@@ -40,7 +43,10 @@ export type Outcome = "pasted" | "typed" | "copied" | "failed" | "needsPermissio
 export interface DictationEvent { state: "listening" | "transcribing" | "done" | "error"; text?: string; outcome?: Outcome; message?: string; app?: string }
 export type NoteSource = "dictation" | "importedAudio" | "importedText" | "meeting";
 export interface Segment { startMs: number; endMs: number; speaker?: string; text: string }
-export interface Note { id: string; title: string; source: NoteSource; created: number; durationMs: number; model: string; fileName: string; segments: Segment[] }
+export interface Note { id: string; title: string; source: NoteSource; created: number; durationMs: number; model: string; fileName: string; audio: string; segments: Segment[] }
+export interface MeetingState { state: "recording" | "paused" | "finishing" | "saved" | "error"; message?: string; noteId?: string; mic: boolean; system: boolean; systemProblem?: string }
+export interface LiveSegment { track: "mic" | "system"; startMs: number; endMs: number; text: string }
+export interface Levels { mic: number; system: number; elapsedMs: number; paused: boolean }
 export interface ImportProgress { file: string; done: number; finished: boolean; error: string | null; noteId: string | null }
 export interface CustomModel { id: string; name: string; sizeBytes: number }
 
@@ -69,10 +75,21 @@ export const api = {
   customModels: () => invoke<CustomModel[]>("custom_models"),
   deleteCustomModel: (id: string) => invoke<void>("delete_custom_model", { id }),
   writeTextFile: (path: string, text: string) => invoke<void>("write_text_file", { path, text }),
+  startMeeting: (title: string, consent: boolean) => invoke<void>("start_meeting", { title, consent }),
+  pauseMeeting: (paused: boolean) => invoke<void>("pause_meeting", { paused }),
+  stopMeeting: () => invoke<void>("stop_meeting"),
+  meetingLevels: () => invoke<Levels | null>("meeting_levels"),
+  hasSpeakerModel: () => invoke<boolean>("has_speaker_model"),
+  renameSpeaker: (id: string, from: string, to: string) => invoke<void>("library_rename_speaker", { id, from, to }),
+  recordingPath: (file: string) => invoke<string>("recording_path", { file }),
+  printPage: () => invoke<void>("print_page"),
 };
 
 export const onProgress = (f: (p: Progress) => void): Promise<UnlistenFn> => listen<Progress>("download-progress", (e) => f(e.payload));
 export const onDictation = (f: (e: DictationEvent) => void): Promise<UnlistenFn> => listen<DictationEvent>("dictation", (e) => f(e.payload));
+export const onMeeting = (f: (s: MeetingState) => void): Promise<UnlistenFn> => listen<MeetingState>("meeting-state", (e) => f(e.payload));
+export const onSegment = (f: (s: LiveSegment) => void): Promise<UnlistenFn> => listen<LiveSegment>("meeting-segment", (e) => f(e.payload));
+export const onNavigate = (f: (route: string) => void): Promise<UnlistenFn> => listen<string>("navigate", (e) => f(e.payload));
 export const onImport = (f: (p: ImportProgress) => void): Promise<UnlistenFn> => listen<ImportProgress>("import-progress", (e) => f(e.payload));
 
 /** "1:05" or "1:02:03" from milliseconds. */

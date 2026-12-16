@@ -7,6 +7,7 @@ pub mod catalog;
 pub mod cleanup;
 pub mod history;
 pub mod library;
+pub mod meeting;
 pub mod paste;
 pub mod settings;
 pub mod shortcut;

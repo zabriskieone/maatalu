@@ -2,6 +2,7 @@
 //! interface calls. The logic lives in `maatalu-core`; this file connects it to the system.
 
 mod importer;
+mod meeting;
 mod paster;
 mod recorder;
 mod speech;
@@ -34,6 +35,7 @@ struct AppState {
     recording: Mutex<Option<Recording>>,
     /// True while a dictation is being transcribed and pasted.
     busy: Arc<AtomicBool>,
+    meeting: Mutex<Option<meeting::Meeting>>,
 }
 
 impl AppState {
@@ -42,6 +44,15 @@ impl AppState {
     fn models_dir(&self) -> PathBuf { self.data_dir.join("models") }
     fn library_dir(&self) -> PathBuf { self.data_dir.join("library") }
     fn custom_dir(&self) -> PathBuf { self.data_dir.join("models").join("custom") }
+    fn recordings_dir(&self) -> PathBuf { self.data_dir.join("recordings") }
+
+    /// The first downloaded speaker-labelling model, if any.
+    fn speaker_model(&self) -> Option<PathBuf> {
+        self.catalog.of_kind(Kind::Speakers)
+            .filter(|m| m.runs_in_this_version())
+            .filter_map(|m| m.download.as_ref().map(|d| self.models_dir().join(&d.filename)))
+            .find(|p| p.exists())
+    }
 
     /// The file for a model id: a catalogue download, or one you imported ("custom:<file>").
     fn model_file(&self, id: &str) -> Result<PathBuf, String> {
@@ -191,7 +202,7 @@ fn end_dictation(app: &AppHandle) {
         let _ = history::append(&history_path, &Dictation { id: id.clone(), text: text.clone(), app: rec.app.name.clone(), at: now_secs(), model: settings.dictation_model.clone(), duration_ms });
         let _ = library::save(&library_dir, &Note {
             title: Note::title_from(&text), id, source: Source::Dictation, created: now_secs(), duration_ms,
-            model: settings.dictation_model.clone(), file_name: String::new(),
+            model: settings.dictation_model.clone(), file_name: String::new(), audio: String::new(),
             segments: vec![Segment { start_ms: 0, end_ms: duration_ms, speaker: None, text: text.clone() }],
         });
         let message = match (outcome, plan) {
@@ -236,8 +247,9 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     use tauri::tray::TrayIconBuilder;
     let open = MenuItem::with_id(app, "open", "Open Maatalu", true, None::<&str>)?;
     let dictate = MenuItem::with_id(app, "dictate", "Start or stop dictation", true, None::<&str>)?;
+    let meet = MenuItem::with_id(app, "meeting", "Record a meeting…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Maatalu", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &dictate, &PredefinedMenuItem::separator(app)?, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &dictate, &meet, &PredefinedMenuItem::separator(app)?, &quit])?;
     let mut builder = TrayIconBuilder::with_id("main").tooltip("Maatalu").menu(&menu).show_menu_on_left_click(true)
         .on_menu_event(|app, e| match e.id.as_ref() {
             "open" => if let Some(w) = app.get_webview_window("main") { let _ = w.show(); let _ = w.set_focus(); },
@@ -245,6 +257,9 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                 let recording = app.state::<AppState>().recording.lock().unwrap().is_some();
                 if recording { end_dictation(app) } else { begin_dictation(app) }
             }
+            "meeting" => if let Some(w) = app.get_webview_window("main") {
+                let _ = w.show(); let _ = w.set_focus(); let _ = app.emit("navigate", "meeting");
+            },
             "quit" => app.exit(0),
             _ => {}
         });
@@ -397,7 +412,11 @@ fn library_list(state: State<AppState>) -> Vec<Note> {
 
 #[tauri::command]
 fn library_delete(state: State<AppState>, id: String) -> Result<(), String> {
-    library::delete(&state.library_dir(), &id).map_err(|e| e.to_string())
+    let dir = state.library_dir();
+    if let Some(n) = library::list(&dir).into_iter().find(|n| n.id == id) {
+        if !n.audio.is_empty() && !n.audio.contains(['/', '\\']) { let _ = std::fs::remove_file(state.recordings_dir().join(&n.audio)); }
+    }
+    library::delete(&dir, &id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -446,7 +465,7 @@ fn import_files(app: AppHandle, state: State<AppState>, paths: Vec<String>, mode
                         let segments = library::parse_transcript(&file, &text);
                         if segments.is_empty() { return Err("There's no text in this file.".into()); }
                         let duration_ms = segments.iter().map(|s| s.end_ms).max().unwrap_or(0);
-                        Ok(Note { id: new_id(), title: stem, source: Source::ImportedText, created: now_secs(), duration_ms, model: String::new(), file_name: file.clone(), segments })
+                        Ok(Note { id: new_id(), title: stem, source: Source::ImportedText, created: now_secs(), duration_ms, model: String::new(), file_name: file.clone(), audio: String::new(), segments })
                     }
                     Some(_) => {
                         let pcm = importer::load_audio(&path)?;
@@ -454,7 +473,7 @@ fn import_files(app: AppHandle, state: State<AppState>, paths: Vec<String>, mode
                         let heard = engine.transcribe_long(mf, &pcm, &language, &words, true, |d| send(d * 0.99, false, None, None))?;
                         if heard.segments.is_empty() { return Err("Didn't hear any speech in this file.".into()); }
                         let duration_ms = (pcm.len() as u64 * 1000) / importer::RATE as u64;
-                        Ok(Note { id: new_id(), title: stem, source: Source::ImportedAudio, created: now_secs(), duration_ms, model: model_id.clone(), file_name: file.clone(), segments: heard.segments })
+                        Ok(Note { id: new_id(), title: stem, source: Source::ImportedAudio, created: now_secs(), duration_ms, model: model_id.clone(), file_name: file.clone(), audio: String::new(), segments: heard.segments })
                     }
                     None => Err("Maatalu can't import this kind of file.".into()),
                 }
@@ -510,6 +529,77 @@ fn write_text_file(path: String, text: String) -> Result<(), String> {
     std::fs::write(&path, text).map_err(|e| format!("Couldn't save the file: {e}"))
 }
 
+// MARK: meetings
+
+/// Starts recording a meeting. The interface shows the consent note first and only calls this
+/// once the person has confirmed everyone knows.
+#[tauri::command]
+fn start_meeting(app: AppHandle, state: State<AppState>, title: String, consent: bool) -> Result<(), String> {
+    if !consent { return Err("Please confirm that everyone knows they're being recorded.".into()); }
+    let mut slot = state.meeting.lock().unwrap();
+    if slot.is_some() { return Err("A meeting is already being recorded.".into()); }
+    let settings = state.settings.lock().unwrap().clone();
+    // The meeting model, or the dictation model if that's the only one downloaded.
+    let (model, model_id) = match state.model_file(&settings.meeting_model) {
+        Ok(p) => (p, settings.meeting_model.clone()),
+        Err(e) => match state.model_file(&settings.dictation_model) {
+            Ok(p) => (p, settings.dictation_model.clone()),
+            Err(_) => return Err(e),
+        },
+    };
+    let m = meeting::start(app, state.engine.clone(), meeting::StartOptions {
+        title, settings, model, model_id, speaker_model: state.speaker_model(),
+        library_dir: state.library_dir(), recordings_dir: state.recordings_dir(),
+    })?;
+    *slot = Some(m);
+    Ok(())
+}
+
+#[tauri::command]
+fn pause_meeting(state: State<AppState>, paused: bool) {
+    if let Some(m) = state.meeting.lock().unwrap().as_ref() { m.set_paused(paused); }
+}
+
+/// Stops recording; the note is saved in the background and a "meeting-state" event says when.
+#[tauri::command]
+fn stop_meeting(state: State<AppState>) {
+    if let Some(m) = state.meeting.lock().unwrap().take() { m.stop(); }
+}
+
+#[tauri::command]
+fn meeting_levels(state: State<AppState>) -> Option<meeting::Levels> {
+    state.meeting.lock().unwrap().as_ref().map(|m| m.levels())
+}
+
+#[tauri::command]
+fn has_speaker_model(state: State<AppState>) -> bool {
+    state.speaker_model().is_some()
+}
+
+#[tauri::command]
+fn library_rename_speaker(state: State<AppState>, id: String, from: String, to: String) -> Result<(), String> {
+    let to = to.trim();
+    if to.is_empty() { return Err("Type a name.".into()); }
+    let dir = state.library_dir();
+    let mut note = library::list(&dir).into_iter().find(|n| n.id == id).ok_or("That note is gone.")?;
+    maatalu_core::meeting::rename_speaker(&mut note.segments, &from, to);
+    library::save(&dir, &note).map_err(|e| e.to_string())
+}
+
+/// Where a note's kept recording is, for playback.
+#[tauri::command]
+fn recording_path(state: State<AppState>, file: String) -> Result<String, String> {
+    if file.contains(['/', '\\']) || file.is_empty() { return Err("No recording".into()); }
+    let p = state.recordings_dir().join(file);
+    if p.exists() { Ok(p.to_string_lossy().into_owned()) } else { Err("The recording isn't on this computer any more.".into()) }
+}
+
+/// Opens the system's print dialog for the window; "Save as PDF" is in it on Mac and Windows.
+#[tauri::command]
+fn print_page(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.print().map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn speech_model_count(state: State<AppState>) -> usize {
     state.catalog.of_kind(Kind::Speech).count()
@@ -541,7 +631,7 @@ pub fn run() {
             app.manage(AppState {
                 catalog: Catalog::bundled(), settings: Mutex::new(settings), data_dir: data_dir.clone(),
                 mic: recorder::Mic::spawn(), engine: Arc::new(speech::Engine::default()),
-                recording: Mutex::new(None), busy: Arc::new(AtomicBool::new(false)),
+                recording: Mutex::new(None), busy: Arc::new(AtomicBool::new(false)), meeting: Mutex::new(None),
             });
             let _ = history::prune(&data_dir.join("history.jsonl"), days, now_secs());
             if let Err(e) = build_tray(app) { eprintln!("Couldn't add the menu-bar icon: {e}"); }
@@ -554,7 +644,9 @@ pub fn run() {
             system_info, get_settings, save_settings, check_shortcut, display_shortcut, list_models,
             delete_model, download_model, recent_dictations, clean_text, speech_model_count,
             toggle_dictation, mic_level, preload_model, library_list, library_delete, library_rename,
-            import_files, import_model, custom_models, delete_custom_model, write_text_file
+            import_files, import_model, custom_models, delete_custom_model, write_text_file,
+            start_meeting, pause_meeting, stop_meeting, meeting_levels, has_speaker_model,
+            library_rename_speaker, recording_path, print_page
         ])
         .run(tauri::generate_context!())
         .expect("Maatalu failed to start");
@@ -586,5 +678,38 @@ mod engine_tests {
         let long = engine.transcribe_long(&model, &pcm, &std::env::var("MAATALU_TEST_LANG").unwrap_or("auto".into()), &[], true, |_| steps += 1).expect("long transcribes");
         assert!(steps >= 1 && !long.segments.is_empty());
         println!("segments: {} long: {}", long.segments.len(), long.text.chars().take(160).collect::<String>());
+    }
+
+    /// Plays a recording through the meeting pipeline as if it were arriving live: pieces cut
+    /// at pauses, transcribed with offsets, then speakers labelled if MAATALU_TEST_SPEAKERS
+    /// points at a speaker model.
+    #[test]
+    fn meeting_pipeline_on_a_file() {
+        use maatalu_core::meeting::{self as logic, Chunker};
+        let Some((model, audio)) = inputs() else { return };
+        let pcm = importer::load_audio(&audio).expect("audio loads");
+        let engine = speech::Engine::default();
+        let mut chunker = Chunker::default();
+        let mut segs = Vec::new();
+        let run = |at: usize, piece: Vec<f32>, segs: &mut Vec<Segment>| {
+            let off = at as u64 * 1000 / 16_000;
+            for mut s in engine.transcribe(&model, &piece, "auto", &[], true).unwrap().segments {
+                s.start_ms += off; s.end_ms += off; segs.push(s);
+            }
+        };
+        for block in pcm.chunks(8_000) {
+            chunker.push(block);
+            if let Some((at, p)) = chunker.take(16_000, 16_000 * 12, 16_000 * 28, 16_000 * 4, false) { run(at, p, &mut segs); }
+        }
+        while let Some((at, p)) = chunker.take(16_000, 16_000 * 12, 16_000 * 28, 16_000 * 4, true) { run(at, p, &mut segs); }
+        assert!(!segs.is_empty());
+        if let Some(spk) = std::env::var_os("MAATALU_TEST_SPEAKERS") {
+            let turns = engine.speakers(std::path::Path::new(&spk), &pcm).expect("speakers");
+            println!("turns: {:?}", turns.iter().map(|t| (t.start_ms, t.end_ms, t.speaker)).collect::<Vec<_>>());
+            logic::label_speakers(&mut segs, &turns);
+        }
+        for s in logic::merge(vec![], segs) {
+            println!("[{:>6} → {:>6}] {}: {}", s.start_ms, s.end_ms, s.speaker.unwrap_or_default(), s.text);
+        }
     }
 }

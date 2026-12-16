@@ -40,6 +40,9 @@ pub struct Note {
     /// The file it came from, by name only.
     #[serde(default)]
     pub file_name: String,
+    /// A kept recording of a meeting, by file name in the recordings folder; empty if none.
+    #[serde(default)]
+    pub audio: String,
     pub segments: Vec<Segment>,
 }
 
@@ -202,7 +205,7 @@ mod tests {
     fn notes_round_trip_newest_first() {
         let dir = std::env::temp_dir().join(format!("maatalu-lib-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let mk = |id: &str, created| Note { id: id.into(), title: "t".into(), source: Source::Dictation, created, duration_ms: 0, model: String::new(), file_name: String::new(), segments: vec![Segment { start_ms: 0, end_ms: 0, speaker: None, text: id.into() }] };
+        let mk = |id: &str, created| Note { id: id.into(), title: "t".into(), source: Source::Dictation, created, duration_ms: 0, model: String::new(), file_name: String::new(), audio: String::new(), segments: vec![Segment { start_ms: 0, end_ms: 0, speaker: None, text: id.into() }] };
         save(&dir, &mk("a", 1)).unwrap();
         save(&dir, &mk("b", 2)).unwrap();
         let all = list(&dir);

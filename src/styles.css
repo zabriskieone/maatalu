@@ -165,3 +165,24 @@ textarea.try{width:100%;min-height:120px;border:1px solid var(--line);border-rad
 .bar{height:6px;border-radius:3px;background:var(--soft);overflow:hidden}.bar i{display:block;height:100%;background:var(--red);transition:width .3s}
 .imp.err{border-color:var(--red)}.imp.err span{color:var(--redt)}
 @media (max-width:760px){.lib{grid-template-columns:1fr}}
+/* Meeting */
+.live{display:inline-flex;align-items:center;gap:8px;font-weight:700;color:var(--redt)}
+.live i{width:10px;height:10px;border-radius:50%;background:var(--red);animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.35}}
+.big{font-size:34px;font-weight:700;font-variant-numeric:tabular-nums}
+.meters{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:16px 0}
+.meter{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--pane);font-weight:600}
+.mbars{display:flex;gap:3px}.mbars i{width:6px;height:16px;border-radius:2px;background:var(--soft)}.mbars i.on{background:var(--red)}
+.livetx{max-height:calc(100dvh - 360px);overflow:auto}
+.ln b.you{color:var(--redt)}.ln b.them{color:var(--ink2)}
+.consent .ico{margin-bottom:10px}.consent h2{margin:0 0 6px}.consent p{color:var(--ink2);margin:0 0 10px}
+.field{display:grid;gap:6px;margin-bottom:12px;font-weight:600}.field select{min-height:38px;border-radius:9px;border:1px solid var(--line);background:var(--soft);padding:0 10px;font-size:15px}
+.audio{width:100%;margin:6px 0 4px}
+.seg.playing p{background:var(--tint);border-radius:6px}
+.seg .spk{cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+@media print{
+  .side,.lib>div:first-child,.note-view .row,.audio,.imports,.wrap>.row,.wrap>.note,.banner{display:none!important}
+  .app,.lib{display:block!important}.note-view{border:0;padding:0}
+  body{background:#fff;color:#000}
+}
+.linkbtn{border:0;background:none;padding:0;color:var(--redt);font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:2px}

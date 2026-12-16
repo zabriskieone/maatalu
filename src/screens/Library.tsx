@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { api, fmtTime, inApp, noteText, onImport, type ImportProgress, type Note, type NoteSource, type Settings } from "../api";
 import { Icon } from "../icons";
@@ -17,16 +18,20 @@ function toMarkdown(n: Note) {
   return `# ${n.title}\n\n_${KIND[n.source]} · ${when}${n.model ? ` · ${n.model}` : ""}_\n\n${body}\n`;
 }
 
-export default function Library({ settings }: { settings: Settings | null }) {
+export default function Library({ settings, focus }: { settings: Settings | null; focus?: string | null }) {
   const [all, setAll] = useState<Note[]>([]);
   const [q, setQ] = useState("");
   const [sel, setSel] = useState<string | null>(null);
   const [imports, setImports] = useState<Record<string, ImportProgress>>({});
   const [copied, setCopied] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [audioSrc, setAudioSrc] = useState<string | null>(null);
+  const [playing, setPlaying] = useState<number>(-1);
+  const player = useRef<HTMLAudioElement>(null);
 
   const reload = () => inApp && api.libraryList().then((n) => { setAll(n); setSel((s) => s ?? n[0]?.id ?? null); });
   useEffect(() => { reload(); }, []);
+  useEffect(() => { if (focus) { setSel(focus); reload(); } }, [focus]);
   useEffect(() => {
     if (!inApp) return;
     const un = onImport((p) => {
@@ -41,6 +46,28 @@ export default function Library({ settings }: { settings: Settings | null }) {
     return all.filter((n) => !t || n.title.toLowerCase().includes(t) || n.segments.some((s) => s.text.toLowerCase().includes(t)));
   }, [all, q]);
   const note = all.find((n) => n.id === sel) ?? null;
+  // A kept meeting recording, for playback.
+  useEffect(() => {
+    setAudioSrc(null); setPlaying(-1);
+    if (!note?.audio || !inApp) return;
+    api.recordingPath(note.audio).then((p) => setAudioSrc(convertFileSrc(p))).catch(() => setAudioSrc(null));
+  }, [note?.id, note?.audio]);
+  const seek = (i: number) => {
+    const a = player.current; const s = note?.segments[i];
+    if (!a || !s) return;
+    a.currentTime = s.startMs / 1000; a.play(); setPlaying(i);
+  };
+  const onTime = () => {
+    const a = player.current; if (!a || !note) return;
+    const ms = a.currentTime * 1000;
+    setPlaying(note.segments.findIndex((s) => ms >= s.startMs && ms < Math.max(s.endMs, s.startMs + 1)));
+  };
+  const speakers = note ? [...new Set(note.segments.map((s) => s.speaker).filter(Boolean))] as string[] : [];
+  const renameSpeaker = async (from: string) => {
+    if (!note) return;
+    const to = prompt(`Who is "${from}"? This renames them everywhere in this note.`, from === "Speaker ?" ? "" : from);
+    if (to && to.trim() && to.trim() !== from) { await api.renameSpeaker(note.id, from, to.trim()); reload(); }
+  };
 
   const doImport = async () => {
     setProblem(null);
@@ -69,7 +96,7 @@ export default function Library({ settings }: { settings: Settings | null }) {
   return (
     <div className="wrap">
       <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-end" }}>
-        <div><h1>Library</h1><p className="lede">Every dictation and import, searchable, on this computer only.</p></div>
+        <div><h1>Library</h1><p className="lede">Every meeting, dictation and import, searchable, on this computer only.</p></div>
         <button className="btn pri" onClick={doImport} disabled={!inApp}>Import…</button>
       </div>
       <p className="note" style={{ marginTop: 6 }}>Import audio or video (MP3, M4A, WAV, MP4, MOV…) to transcribe it with your meeting model{settings ? ` (${settings.meetingModel})` : ""}, or bring in transcripts and notes (TXT, Markdown, SRT, VTT).</p>
@@ -85,7 +112,7 @@ export default function Library({ settings }: { settings: Settings | null }) {
           <div className="list" style={{ marginTop: 10 }}>
             {shown.map((n) => (
               <div className="item" key={n.id} role="button" tabIndex={0} aria-current={n.id === sel} onClick={() => setSel(n.id)} onKeyDown={(e) => e.key === "Enter" && setSel(n.id)}>
-                <span className="ico"><Icon name={n.source === "dictation" ? "dictate" : "library"} /></span>
+                <span className="ico"><Icon name={n.source === "dictation" ? "dictate" : n.source === "meeting" ? "meeting" : "library"} /></span>
                 <span><b>{n.title}</b><span>{KIND[n.source]}{n.durationMs ? ` · ${fmtTime(n.durationMs)}` : ""}</span></span>
                 <span className="meta">{new Date(n.created * 1000).toLocaleDateString()}</span>
               </div>))}
@@ -101,13 +128,17 @@ export default function Library({ settings }: { settings: Settings | null }) {
               <button className="btn" onClick={() => doExport(note, "md")}>Export Markdown</button>
               <button className="btn" onClick={() => doExport(note, "txt")}>Text</button>
               {note.segments.some((s) => s.endMs > 0) && <button className="btn" onClick={() => doExport(note, "srt")}>Subtitles (SRT)</button>}
+              <button className="btn" onClick={() => api.printPage().catch((e) => setProblem(String(e)))} title="Opens the print dialog; choose Save as PDF">PDF…</button>
               <button className="btn" onClick={() => rename(note)}>Rename</button>
               <button className="btn" onClick={() => remove(note)}>Delete</button>
             </div>
+            {audioSrc && <audio ref={player} className="audio" controls src={audioSrc} onTimeUpdate={onTime} />}
+            {speakers.length > 1 && <p className="note" style={{ marginTop: 4 }}>Click a speaker's name to rename them everywhere in this note.</p>}
             {note.segments.map((s, i) => (
-              <div className="seg" key={i}>
-                <span className="ts">{s.endMs > 0 && note.source !== "dictation" ? fmtTime(s.startMs) : ""}</span>
-                <p style={{ margin: 0 }}>{s.speaker && <span className="spk">{s.speaker}</span>}{s.text}</p>
+              <div className={`seg ${i === playing ? "playing" : ""}`} key={i}>
+                <span className="ts">{s.endMs > 0 && note.source !== "dictation"
+                  ? (audioSrc ? <button className="linkbtn" onClick={() => seek(i)} title="Play from here">{fmtTime(s.startMs)}</button> : fmtTime(s.startMs)) : ""}</span>
+                <p style={{ margin: 0 }}>{s.speaker && <span className="spk" role="button" tabIndex={0} onClick={() => renameSpeaker(s.speaker!)} onKeyDown={(e) => e.key === "Enter" && renameSpeaker(s.speaker!)}>{s.speaker}</span>}{s.text}</p>
               </div>))}
           </> : <p className="empty">Pick a note to read it.</p>}
         </div>

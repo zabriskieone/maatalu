@@ -1,6 +1,6 @@
-//! Turning audio into words with transcribe.cpp. The chosen model stays loaded between
-//! dictations, because loading it is the slow part; a session (the model's working memory) is
-//! kept with it.
+//! Turning audio into words with transcribe.cpp. Models stay loaded between uses, because
+//! loading is the slow part; up to two are kept, so the dictation model and the meeting model
+//! can both be ready. A session (the model's working memory) is kept with each.
 
 use maatalu_core::library::Segment;
 use std::path::{Path, PathBuf};
@@ -22,35 +22,69 @@ pub struct Heard {
     pub segments: Vec<Segment>,
 }
 
+/// How many models stay loaded at once.
+const KEEP: usize = 2;
+
 #[derive(Default)]
 pub struct Engine {
-    loaded: Mutex<Option<Loaded>>,
+    /// Most recently used last.
+    loaded: Mutex<Vec<Loaded>>,
 }
 
 impl Engine {
     /// Loads a model file ahead of time so the first dictation is quick.
     pub fn preload(&self, path: &Path) -> Result<(), String> {
-        let mut slot = self.loaded.lock().unwrap();
-        if slot.as_ref().is_some_and(|l| l.path == path) { return Ok(()); }
-        *slot = None; // free the old model before loading the new one
-        let model = Model::load(path).map_err(|e| format!("Couldn't load the model: {e}"))?;
-        let session = model.session().map_err(|e| format!("Couldn't start the model: {e}"))?;
-        *slot = Some(Loaded { path: path.to_path_buf(), model, session });
-        Ok(())
+        let mut slots = self.loaded.lock().unwrap();
+        Self::ready(&mut slots, path).map(|_| ())
+    }
+
+    /// The loaded model for `path`, loading it (and freeing the least recently used) if needed.
+    fn ready<'a>(slots: &'a mut Vec<Loaded>, path: &Path) -> Result<&'a mut Loaded, String> {
+        if let Some(i) = slots.iter().position(|l| l.path == path) {
+            let l = slots.remove(i);
+            slots.push(l);
+        } else {
+            while slots.len() >= KEEP { slots.remove(0); } // free memory before loading
+            let model = Model::load(path).map_err(|e| format!("Couldn't load the model: {e}"))?;
+            let session = model.session().map_err(|e| format!("Couldn't start the model: {e}"))?;
+            slots.push(Loaded { path: path.to_path_buf(), model, session });
+        }
+        Ok(slots.last_mut().expect("a loaded model"))
     }
 
     /// The loaded model's architecture and limits, for diagnostics in tests.
     #[cfg(test)]
     pub fn describe(&self) -> String {
-        let slot = self.loaded.lock().unwrap();
-        let Some(l) = slot.as_ref() else { return "no model".into() };
+        let slots = self.loaded.lock().unwrap();
+        let Some(l) = slots.last() else { return "no model".into() };
         let lim = l.session.limits().ok();
         format!("{} max_audio_ms={:?} n_ctx={:?}", l.model.arch(), lim.as_ref().map(|x| x.effective_max_audio_ms), lim.as_ref().map(|x| x.effective_n_ctx))
     }
 
+    /// Finds who spoke when, with a speaker-labelling model (such as Sortformer). Long audio is
+    /// handled in pieces of up to ten minutes; speaker numbers are only consistent within a
+    /// piece, so later pieces are matched to earlier ones by turn order, which is good enough
+    /// for meetings with a few people.
+    pub fn speakers(&self, path: &Path, pcm: &[f32]) -> Result<Vec<maatalu_core::meeting::Turn>, String> {
+        let model = Model::load(path).map_err(|e| format!("Couldn't load the speaker model: {e}"))?;
+        let mut session = model.diarize_session().map_err(|e| format!("This isn't a speaker-labelling model: {e}"))?;
+        let mut turns = Vec::new();
+        let piece = 16_000 * 600;
+        for (i, chunk) in pcm.chunks(piece).enumerate() {
+            let offset = (i * piece) as u64 * 1000 / 16_000;
+            let out = session.run(chunk, &Default::default()).map_err(|e| format!("Speaker labelling failed: {e}"))?;
+            turns.extend(out.into_iter().filter(|t| t.t1_ms > t.t0_ms).map(|t| maatalu_core::meeting::Turn {
+                start_ms: offset + t.t0_ms.max(0) as u64,
+                end_ms: offset + t.t1_ms.max(0) as u64,
+                speaker: t.speaker_id.max(1) as u32,
+            }));
+        }
+        Ok(turns)
+    }
+
     /// Frees the model's memory.
     pub fn unload(&self) {
-        *self.loaded.lock().unwrap() = None;
+        self.loaded.lock().unwrap().clear();
     }
 
     /// Transcribes 16 kHz mono audio of any length. `language` is a code such as "en", or
@@ -72,7 +106,7 @@ impl Engine {
         let mut texts = Vec::new();
         for (i, (a, b)) in parts.iter().enumerate() {
             let offset = (*a as u64 * 1000) / 16_000;
-            let heard = self.run_piece(&pcm[*a..*b], language, vocabulary, timestamps)?;
+            let heard = self.run_piece(path, &pcm[*a..*b], language, vocabulary, timestamps)?;
             for mut s in heard.segments {
                 s.start_ms += offset;
                 s.end_ms += offset;
@@ -86,13 +120,13 @@ impl Engine {
 
     /// One piece. If the model starts repeating itself, try again in two halves before giving
     /// up on that stretch, so one bad moment doesn't lose a whole recording.
-    fn run_piece(&self, pcm: &[f32], language: &str, vocabulary: &[String], timestamps: bool) -> Result<Heard, String> {
-        match self.run_once(pcm, language, vocabulary, timestamps) {
+    fn run_piece(&self, path: &Path, pcm: &[f32], language: &str, vocabulary: &[String], timestamps: bool) -> Result<Heard, String> {
+        match self.run_once(path, pcm, language, vocabulary, timestamps) {
             Ok(h) => Ok(h),
             Err(e) if e.contains("repeat") && pcm.len() > 16_000 * 4 => {
                 let mid = pcm.len() / 2;
-                let a = self.run_piece(&pcm[..mid], language, vocabulary, timestamps)?;
-                let mut b = self.run_piece(&pcm[mid..], language, vocabulary, timestamps)?;
+                let a = self.run_piece(path, &pcm[..mid], language, vocabulary, timestamps)?;
+                let mut b = self.run_piece(path, &pcm[mid..], language, vocabulary, timestamps)?;
                 let off = (mid as u64 * 1000) / 16_000;
                 for s in &mut b.segments { s.start_ms += off; s.end_ms += off; }
                 let text = [a.text, b.text].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ");
@@ -103,9 +137,9 @@ impl Engine {
         }
     }
 
-    fn run_once(&self, pcm: &[f32], language: &str, vocabulary: &[String], timestamps: bool) -> Result<Heard, String> {
-        let mut slot = self.loaded.lock().unwrap();
-        let l = slot.as_mut().ok_or("No model is loaded.")?;
+    fn run_once(&self, path: &Path, pcm: &[f32], language: &str, vocabulary: &[String], timestamps: bool) -> Result<Heard, String> {
+        let mut slots = self.loaded.lock().unwrap();
+        let l = Self::ready(&mut slots, path)?;
         let caps = l.model.capabilities().map_err(|e| e.to_string())?;
         let mut opts = RunOptions::default();
         if language != "auto" && (caps.languages.is_empty() || caps.languages.iter().any(|c| c == language)) {

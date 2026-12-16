@@ -4,5 +4,7 @@
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Maatalu listens only while you hold or tap your dictation shortcut, and the audio never leaves this Mac.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>To transcribe a meeting, Maatalu records the meeting's audio while you record, and only then. Nothing leaves this Mac.</string>
 </dict>
 </plist>

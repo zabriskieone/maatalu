@@ -2027,6 +2027,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "hound"
+version = "3.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "62adaabb884c94955b19907d60019f4e145d091c75345379e70d1ee696f7854f"
+
+[[package]]
 name = "html5ever"
 version = "0.40.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2069,6 +2075,12 @@ dependencies = [
  "http-body",
  "pin-project-lite",
 ]
+
+[[package]]
+name = "http-range"
+version = "0.1.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2149c4b4b83390c71fab669730347d578ec6bdf759f2160c581ad8b8819733b4"
 
 [[package]]
 name = "httparse"
@@ -2688,7 +2700,9 @@ dependencies = [
  "arboard",
  "enigo",
  "futures-util",
+ "handy-cpal",
  "handy-recorder",
+ "hound",
  "maatalu-core",
  "plist",
  "reqwest 0.12.28",
@@ -4906,6 +4920,7 @@ dependencies = [
  "gtk",
  "heck",
  "http",
+ "http-range",
  "image",
  "jni 0.21.1",
  "libc",

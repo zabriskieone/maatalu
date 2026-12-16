@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { api, inApp, type Settings, type SystemInfo } from "./api";
+import { api, inApp, onNavigate, type Settings, type SystemInfo } from "./api";
 import { Icon, Logo } from "./icons";
 import Dictate from "./screens/Dictate";
 import Library from "./screens/Library";
+import Meeting from "./screens/Meeting";
 import Models from "./screens/Models";
 import SettingsScreen from "./screens/Settings";
 import Soon from "./screens/Soon";
@@ -18,11 +19,15 @@ export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [info, setInfo] = useState<SystemInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [focusNote, setFocusNote] = useState<string | null>(null);
+  const openNote = (id: string) => { setFocusNote(id); setRoute("library"); };
 
   useEffect(() => {
     if (!inApp) return;
     api.getSettings().then(setSettings).catch((e) => setError(String(e)));
     api.systemInfo().then(setInfo).catch(() => {});
+    const un = onNavigate((r) => setRoute(r as Route));
+    return () => { un.then((f) => f()); };
   }, []);
 
   // Light, dark or follow the system.
@@ -48,7 +53,7 @@ export default function App() {
     <div className="app">
       <nav className="side" aria-label="Sections">
         <div className="brand"><Logo />Maatalu</div>
-        <button className="rec" disabled title="Meetings arrive in 0.2" style={{ opacity: 0.55, cursor: "not-allowed" }}><i />Record meeting · 0.2</button>
+        <button className="rec" onClick={() => setRoute("meeting")}><i />Record meeting</button>
         {NAV.map(([id, l]) => link(id, l))}
         <div className="grp">Set up</div>
         {SETUP.map(([id, l]) => link(id, l))}
@@ -58,8 +63,8 @@ export default function App() {
         {!inApp && <div className="wrap"><div className="banner">This is the interface on its own. Run it inside Maatalu (npm run tauri dev) to use your settings and models.</div></div>}
         {error && <div className="wrap" style={{ paddingBottom: 0 }}><div className="banner">{error}</div></div>}
         {route === "dictate" && <Dictate settings={settings} save={save} />}
-        {route === "library" && <Library settings={settings} />}
-        {route === "meeting" && <Soon title="Meetings" release="0.2" text="Record your microphone and the meeting's audio, with a consent note before every recording, a live transcript, speakers told apart, and export to Markdown and PDF." />}
+        {route === "library" && <Library settings={settings} focus={focusNote} />}
+        {route === "meeting" && <Meeting settings={settings} save={save} openNote={openNote} />}
         {route === "ask" && <Soon title="Ask your meetings" release="0.3" text="Ask questions of everything you've recorded and get answers that quote the moment they came from. Summaries and action items arrive with it." />}
         {route === "models" && <Models info={info} settings={settings} save={save} />}
         {route === "settings" && <SettingsScreen settings={settings} save={save} info={info} />}

@@ -89,7 +89,7 @@ export default function SettingsScreen({ settings, save, info }: { settings: Set
     models: <>
       <Group t="Speech to text">
         <Row t="Dictation model" d={info ? `Recommended here: ${info.recommendation.dictation}` : undefined}><span className="pill">{settings.dictationModel}</span></Row>
-        <Row t="Meeting model" d="Used from 0.2."><span className="pill">{settings.meetingModel}</span></Row>
+        <Row t="Meeting model" d="For meetings and imported recordings. Change it in Models."><span className="pill">{settings.meetingModel}</span></Row>
       </Group>
       <Group t="Summaries and Ask">
         <Row t="Engine" d="Used from 0.3. Cloud engines use your own key, kept in the Keychain or Windows Credential Manager.">
@@ -106,12 +106,17 @@ export default function SettingsScreen({ settings, save, info }: { settings: Set
           </select></Row>
         <Row t="Usage data" d="Maatalu sends none."><span className="pill go">Off</span></Row>
       </Group>
+      <Group t="Meetings">
+        <Row t="Keep meeting recordings" d="Off keeps transcripts only. On lets you play a meeting back from any line."><Switch label="Keep recordings" on={settings.keepMeetingAudio} set={(v) => set({ keepMeetingAudio: v })} /></Row>
+        <Row t="Tell speakers apart" d="Uses a speaker-labelling model from Models, on this computer."><Switch label="Label speakers" on={settings.labelSpeakers} set={(v) => set({ labelSpeakers: v })} /></Row>
+        <Row t="Consent note" d="Shown before every recording."><span className="pill">Always</span></Row>
+      </Group>
     </>,
     look: <Group t="Appearance">
       <Row t="Theme"><div className="tabs">{(["light", "dark", "automatic"] as const).map((t) => <button key={t} aria-pressed={settings.theme === t} onClick={() => set({ theme: t })}>{t[0].toUpperCase() + t.slice(1)}</button>)}</div></Row>
     </Group>,
     about: <Group t="Maatalu">
-      <Row t="Version" d="0.1 in progress: shortcut, models and settings. Speech to text and pasting arrive next."><span className="pill">{info?.version ?? "0.1.0"}</span></Row>
+      <Row t="Version" d="Test build: dictation, import, the Library and meeting recording. Summaries and Ask come in 0.3."><span className="pill">{info?.version ?? "0.1.0"}</span></Row>
       <Row t="Open source" d="MIT licence. Built on ideas and MIT-licensed work from Handy and Meetily."><button className="btn" onClick={() => openUrl("https://github.com/zabriskieone/maatalu")}>GitHub</button></Row>
       <Row t="Send feedback" d="The Zabriskie Labs form."><button className="btn" onClick={() => openUrl(`https://zabriskielabs.com/contact?topic=feedback&app=maatalu&v=${info?.version ?? "0.1.0"}`)}>Open form</button></Row>
     </Group>,

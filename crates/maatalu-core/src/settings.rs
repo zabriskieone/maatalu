@@ -15,6 +15,16 @@ pub enum Mode {
     Toggle,
 }
 
+/// What a meeting recording listens to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MeetingAudio {
+    /// Your microphone and the meeting's audio (the other people).
+    Both,
+    MicOnly,
+    SystemOnly,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Theme {
@@ -41,6 +51,11 @@ pub struct Settings {
     pub sounds: bool,
     pub theme: Theme,
     pub keep_history_days: u32,
+    pub meeting_audio: MeetingAudio,
+    /// Keep a recording of each meeting so it can be played back. Off keeps transcripts only.
+    pub keep_meeting_audio: bool,
+    /// Tell the other speakers apart with a speaker-labelling model, when one is downloaded.
+    pub label_speakers: bool,
 }
 
 impl Default for Settings {
@@ -60,6 +75,9 @@ impl Default for Settings {
             sounds: true,
             theme: Theme::Automatic,
             keep_history_days: 90,
+            meeting_audio: MeetingAudio::Both,
+            keep_meeting_audio: false,
+            label_speakers: true,
         }
     }
 }

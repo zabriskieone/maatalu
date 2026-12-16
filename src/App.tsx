@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, inApp, onNavigate, type Settings, type SystemInfo } from "./api";
 import { Icon, Logo } from "./icons";
 import Dictate from "./screens/Dictate";
@@ -52,7 +53,7 @@ export default function App() {
   return (
     <div className="app">
       <nav className="side" aria-label="Sections">
-        <div className="brand"><Logo />Maatalu</div>
+        <div className="brand"><Logo /><span>Maatalu<button className="by" onClick={() => openUrl("https://zabriskielabs.com")} title="zabriskielabs.com">by Zabriskie Labs</button></span></div>
         <button className="rec" onClick={() => setRoute("meeting")}><i />Record meeting</button>
         {NAV.map(([id, l]) => link(id, l))}
         <div className="grp">Set up</div>

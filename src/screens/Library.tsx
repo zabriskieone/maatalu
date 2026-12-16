@@ -93,55 +93,66 @@ export default function Library({ settings, focus }: { settings: Settings | null
   };
 
   const active = Object.values(imports).filter((p) => !p.finished || p.error);
+  const silentMeeting = !!note && note.segments.length === 0;
   return (
-    <div className="wrap">
-      <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-end" }}>
-        <div><h1>Library</h1><p className="lede">Every meeting, dictation and import, searchable, on this computer only.</p></div>
-        <button className="btn pri" onClick={doImport} disabled={!inApp}>Import…</button>
-      </div>
-      <p className="note" style={{ marginTop: 6 }}>Import audio or video (MP3, M4A, WAV, MP4, MOV…) to transcribe it with your meeting model{settings ? ` (${settings.meetingModel})` : ""}, or bring in transcripts and notes (TXT, Markdown, SRT, VTT).</p>
-      {problem && <div className="banner">{problem}</div>}
+    <div className="libpage">
+      <header className="libhead">
+        <div><h1>Library</h1><p className="lede">Every meeting, dictation and import, on this computer only.</p></div>
+        <label className="msearch"><Icon name="search" /><input placeholder="Search every note" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+        <button className="btn pri" onClick={doImport} disabled={!inApp} title={`Audio or video is transcribed with your meeting model${settings ? ` (${settings.meetingModel})` : ""}. Transcripts and notes (TXT, Markdown, SRT, VTT) come in as text.`}><Icon name="download" />Import</button>
+      </header>
+      {problem && <div className="banner" style={{ margin: "0 0 10px" }}>{problem}</div>}
       {active.length > 0 && <div className="imports">{active.map((p) => (
         <div key={p.file} className={`imp ${p.error ? "err" : ""}`}>
-          <span><b>{p.file}</b><br /><span>{p.error ?? (p.done > 0 ? "Transcribing…" : "Reading the file…")}</span></span>
+          <span><b>{p.file}</b><br /><span>{p.error ?? (p.done > 0 ? `Transcribing… ${Math.round(p.done * 100)}%` : "Reading the file…")}</span></span>
           {p.error ? <button className="btn" onClick={() => setImports(({ [p.file]: _, ...rest }) => rest)}>Dismiss</button> : <div className="bar"><i style={{ width: `${Math.round(p.done * 100)}%` }} /></div>}
         </div>))}</div>}
-      <div className="lib">
-        <div>
-          <label className="msearch"><Icon name="search" /><input placeholder="Search every note" value={q} onChange={(e) => setQ(e.target.value)} /></label>
-          <div className="list" style={{ marginTop: 10 }}>
-            {shown.map((n) => (
-              <div className="item" key={n.id} role="button" tabIndex={0} aria-current={n.id === sel} onClick={() => setSel(n.id)} onKeyDown={(e) => e.key === "Enter" && setSel(n.id)}>
-                <span className="ico"><Icon name={n.source === "dictation" ? "dictate" : n.source === "meeting" ? "meeting" : "library"} /></span>
-                <span><b>{n.title}</b><span>{KIND[n.source]}{n.durationMs ? ` · ${fmtTime(n.durationMs)}` : ""}</span></span>
-                <span className="meta">{new Date(n.created * 1000).toLocaleDateString()}</span>
-              </div>))}
-            {!shown.length && <p className="empty">{all.length ? "Nothing matches." : "Nothing here yet. Dictate, or import a recording or transcript."}</p>}
-          </div>
+      <div className="libsplit">
+        <div className="liblist" role="list">
+          {shown.map((n) => (
+            <div className="item" role="listitem button" key={n.id} tabIndex={0} aria-current={n.id === sel} onClick={() => setSel(n.id)} onKeyDown={(e) => e.key === "Enter" && setSel(n.id)}>
+              <span className="ico"><Icon name={n.source === "dictation" ? "dictate" : n.source === "meeting" ? "meeting" : "library"} /></span>
+              <span><b>{n.title}</b><span>{KIND[n.source]}{n.durationMs ? ` · ${fmtTime(n.durationMs)}` : ""}</span></span>
+              <span className="meta">{new Date(n.created * 1000).toLocaleDateString()}</span>
+            </div>))}
+          {!shown.length && <p className="empty">{all.length ? "Nothing matches." : "Nothing here yet. Dictate, record a meeting, or import a recording or transcript."}</p>}
         </div>
-        <div className="note-view">
+        <article className="note-view">
           {note ? <>
-            <h2>{note.title}</h2>
-            <p className="note" style={{ marginTop: 0 }}>{KIND[note.source]} · {new Date(note.created * 1000).toLocaleString()}{note.model ? ` · ${note.model}` : ""}{note.fileName ? ` · ${note.fileName}` : ""}</p>
-            <div className="row" style={{ gap: 8, margin: "12px 0 8px", flexWrap: "wrap" }}>
-              <button className="btn" onClick={() => copy(note)}>{copied ? "Copied" : "Copy text"}</button>
-              <button className="btn" onClick={() => doExport(note, "md")}>Export Markdown</button>
-              <button className="btn" onClick={() => doExport(note, "txt")}>Text</button>
-              {note.segments.some((s) => s.endMs > 0) && <button className="btn" onClick={() => doExport(note, "srt")}>Subtitles (SRT)</button>}
-              <button className="btn" onClick={() => api.printPage().catch((e) => setProblem(String(e)))} title="Opens the print dialog; choose Save as PDF">PDF…</button>
-              <button className="btn" onClick={() => rename(note)}>Rename</button>
-              <button className="btn" onClick={() => remove(note)}>Delete</button>
+            <div className="nvhead">
+              <div style={{ minWidth: 0 }}>
+                <h2 title="Rename" onClick={() => rename(note)}>{note.title}</h2>
+                <p className="meta">{KIND[note.source]} · {new Date(note.created * 1000).toLocaleString()}{note.durationMs ? ` · ${fmtTime(note.durationMs)}` : ""}{note.model ? ` · ${note.model}` : ""}{note.fileName ? ` · ${note.fileName}` : ""}</p>
+              </div>
+              <div className="tools">
+                <button className="btn" onClick={() => copy(note)} disabled={silentMeeting}>{copied ? "Copied" : "Copy"}</button>
+                <details className="menu">
+                  <summary className="btn">Export ▾</summary>
+                  <div className="menulist">
+                    <button onClick={() => doExport(note, "md")}>Markdown</button>
+                    <button onClick={() => doExport(note, "txt")}>Plain text</button>
+                    {note.segments.some((s) => s.endMs > 0) && <button onClick={() => doExport(note, "srt")}>Subtitles (SRT)</button>}
+                    <button onClick={() => api.printPage().catch((e) => setProblem(String(e)))}>PDF (print dialog)</button>
+                  </div>
+                </details>
+                <button className="btn" onClick={() => rename(note)}>Rename</button>
+                <button className="btn ghost" onClick={() => remove(note)} aria-label="Delete this note">Delete</button>
+              </div>
             </div>
             {audioSrc && <audio ref={player} className="audio" controls src={audioSrc} onTimeUpdate={onTime} />}
-            {speakers.length > 1 && <p className="note" style={{ marginTop: 4 }}>Click a speaker's name to rename them everywhere in this note.</p>}
-            {note.segments.map((s, i) => (
+            {speakers.length > 0 && <div className="chips" aria-label="Speakers">{speakers.map((sp) => <button key={sp} className="chip" onClick={() => renameSpeaker(sp)} title="Rename everywhere in this note">{sp}</button>)}<span className="note" style={{ margin: 0 }}>Click a name to rename</span></div>}
+            {silentMeeting && <div className="emptynote">
+              <b>Nothing was transcribed.</b>
+              <p>The recording was silent, which usually means Maatalu wasn't allowed to use the microphone. Check System Settings → Privacy & Security → Microphone (and Screen & System Audio Recording for the meeting's audio), then record again.</p>
+            </div>}
+            <div className="segs">{note.segments.map((s, i) => (
               <div className={`seg ${i === playing ? "playing" : ""}`} key={i}>
                 <span className="ts">{s.endMs > 0 && note.source !== "dictation"
                   ? (audioSrc ? <button className="linkbtn" onClick={() => seek(i)} title="Play from here">{fmtTime(s.startMs)}</button> : fmtTime(s.startMs)) : ""}</span>
-                <p style={{ margin: 0 }}>{s.speaker && <span className="spk" role="button" tabIndex={0} onClick={() => renameSpeaker(s.speaker!)} onKeyDown={(e) => e.key === "Enter" && renameSpeaker(s.speaker!)}>{s.speaker}</span>}{s.text}</p>
-              </div>))}
-          </> : <p className="empty">Pick a note to read it.</p>}
-        </div>
+                <p>{s.speaker && <span className="spk" role="button" tabIndex={0} onClick={() => renameSpeaker(s.speaker!)} onKeyDown={(e) => e.key === "Enter" && renameSpeaker(s.speaker!)}>{s.speaker}</span>}{s.text}</p>
+              </div>))}</div>
+          </> : <p className="empty">Pick a note on the left to read it.</p>}
+        </article>
       </div>
     </div>
   );

@@ -7,6 +7,12 @@ pub fn mix_to_mono(interleaved: &[f32], channels: usize) -> Vec<f32> {
     interleaved.chunks(channels).map(|f| f.iter().sum::<f32>() / f.len() as f32).collect()
 }
 
+/// True when a recording is digital silence: what a Mac sends when an app hasn't been
+/// allowed to use the microphone.
+pub fn is_silent(pcm: &[f32]) -> bool {
+    pcm.iter().all(|x| x.abs() < 1e-4)
+}
+
 /// Splits audio into pieces no longer than `max_len` samples. Each cut is placed at the
 /// quietest 100 ms in the last `search` samples before the limit. Returns (start, end) ranges.
 pub fn split_at_quiet(pcm: &[f32], rate: usize, max_len: usize, search: usize) -> Vec<(usize, usize)> {
@@ -40,6 +46,13 @@ mod tests {
     fn mixes_stereo() {
         assert_eq!(mix_to_mono(&[1.0, 0.0, 0.5, 0.5], 2), vec![0.5, 0.5]);
         assert_eq!(mix_to_mono(&[0.2, 0.4], 1), vec![0.2, 0.4]);
+    }
+
+    #[test]
+    fn silence_is_spotted() {
+        assert!(is_silent(&[0.0; 100]));
+        assert!(is_silent(&[]));
+        assert!(!is_silent(&[0.0, 0.02, 0.0]));
     }
 
     #[test]

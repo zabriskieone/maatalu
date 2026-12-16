@@ -26,6 +26,8 @@ struct TrackBuf {
     chunker: Mutex<Chunker>,
     wav: Mutex<Option<WavWriter>>,
     level: AtomicU32,
+    /// Set once any sound arrives, to spot a microphone that only sends silence.
+    heard: AtomicBool,
     paused: Arc<AtomicBool>,
 }
 
@@ -33,13 +35,14 @@ impl TrackBuf {
     fn new(path: &Path, paused: Arc<AtomicBool>) -> Result<Arc<TrackBuf>, String> {
         let spec = hound::WavSpec { channels: 1, sample_rate: RATE as u32, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
         let wav = hound::WavWriter::create(path, spec).map_err(|e| format!("Couldn't create the recording file: {e}"))?;
-        Ok(Arc::new(TrackBuf { chunker: Mutex::new(Chunker::default()), wav: Mutex::new(Some(wav)), level: AtomicU32::new(0), paused }))
+        Ok(Arc::new(TrackBuf { chunker: Mutex::new(Chunker::default()), wav: Mutex::new(Some(wav)), level: AtomicU32::new(0), heard: AtomicBool::new(false), paused }))
     }
 
     fn push(&self, s: &[f32]) {
         if s.is_empty() || self.paused.load(Ordering::Relaxed) { return; }
         let rms = (s.iter().map(|x| x * x).sum::<f32>() / s.len() as f32).sqrt();
         self.level.store((rms * 6.0).min(1.0).to_bits(), Ordering::Relaxed);
+        if !self.heard.load(Ordering::Relaxed) && !maatalu_core::audio::is_silent(s) { self.heard.store(true, Ordering::Relaxed); }
         self.chunker.lock().unwrap().push(s);
         if let Some(w) = self.wav.lock().unwrap().as_mut() {
             for x in s { let _ = w.write_sample((x.clamp(-1.0, 1.0) * 32767.0) as i16); }
@@ -238,6 +241,7 @@ pub fn start(app: AppHandle, engine: Arc<Engine>, opt: StartOptions) -> Result<M
     let sys_path = opt.recordings_dir.join(format!("{id}-meeting.wav"));
 
     // Microphone.
+    if want_mic { crate::recorder::check_permission()?; }
     let (mic_buf, recorder) = if want_mic {
         let buf = TrackBuf::new(&mic_path, paused.clone())?;
         let rec = Recorder::<MicSink>::open(RecorderConfig::speech()).map_err(|e| format!("Couldn't open the microphone: {e}"))?;
@@ -299,9 +303,20 @@ pub fn start(app: AppHandle, engine: Arc<Engine>, opt: StartOptions) -> Result<M
             }
         };
         // Live: a piece every ~12 seconds, cut at a pause.
+        let began = Instant::now();
+        let mut warned = false;
         loop {
             let stop = matches!(cmd_rx.recv_timeout(Duration::from_millis(1500)), Ok(Cmd::Stop) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected));
             if stop { break; }
+            // A microphone that has sent nothing but silence for 8 seconds is switched off.
+            if !warned && began.elapsed() > Duration::from_secs(8) {
+                if let Some((_, b)) = tracks.iter().find(|(t, _)| *t == Track::Mic) {
+                    if !b.heard.load(Ordering::Relaxed) && !b.paused.load(Ordering::Relaxed) {
+                        warned = true;
+                        emit_state(&app, MeetingState { state: "recording".into(), message: Some(crate::recorder::SILENT.into()), ..state.clone() });
+                    }
+                }
+            }
             for (t, b) in &tracks {
                 let next = b.chunker.lock().unwrap().take(RATE, RATE * 12, RATE * 28, RATE * 4, false);
                 if let Some((at, piece)) = next { transcribe(*t, at, piece, &mut done); }

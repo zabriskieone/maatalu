@@ -117,6 +117,7 @@ export default function SettingsScreen({ settings, save, info }: { settings: Set
     </Group>,
     about: <Group t="Maatalu">
       <Row t="Version" d="Test build: dictation, import, the Library and meeting recording. Summaries and Ask come in 0.3."><span className="pill">{info?.version ?? "0.1.0"}</span></Row>
+      <Row t="Made by Zabriskie Labs" d="Small, private apps that are free to use. zabriskielabs.com"><button className="btn" onClick={() => openUrl("https://zabriskielabs.com")}>Visit</button></Row>
       <Row t="Open source" d="MIT licence. Free, with no ads and no account."><button className="btn" onClick={() => openUrl("https://github.com/zabriskieone/maatalu")}>GitHub</button></Row>
       <Row t="Send feedback" d="The Zabriskie Labs form."><button className="btn" onClick={() => openUrl(`https://zabriskielabs.com/contact?topic=feedback&app=maatalu&v=${info?.version ?? "0.1.0"}`)}>Open form</button></Row>
     </Group>,

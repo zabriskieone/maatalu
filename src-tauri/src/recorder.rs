@@ -32,6 +32,30 @@ enum Command {
     Stop(Sender<Result<Vec<f32>, String>>),
 }
 
+/// Fails with plain instructions when the system has said no to the microphone, and opens
+/// the right settings page on a Mac.
+pub fn check_permission() -> Result<(), String> {
+    if audio_capture::permission_status() == audio_capture::Permission::Denied {
+        #[cfg(target_os = "macos")]
+        let _ = std::process::Command::new("open").arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone").spawn();
+        return Err(MIC_OFF.into());
+    }
+    Ok(())
+}
+
+pub const MIC_OFF: &str = if cfg!(target_os = "macos") {
+    "Maatalu isn't allowed to use the microphone. Turn on Maatalu in System Settings → Privacy & Security → Microphone, then try again."
+} else {
+    "Maatalu isn't allowed to use the microphone. Turn on microphone access for desktop apps in Settings → Privacy & security → Microphone, then try again."
+};
+
+/// What to say when a recording comes back as pure silence.
+pub const SILENT: &str = if cfg!(target_os = "macos") {
+    "The microphone sent only silence. Check that Maatalu is on in System Settings → Privacy & Security → Microphone, and that the right microphone is chosen in Sound settings."
+} else {
+    "The microphone sent only silence. Check microphone access in Settings → Privacy & security → Microphone, and the input device in Sound settings."
+};
+
 /// A handle to the microphone thread. Cheap to clone.
 #[derive(Clone)]
 pub struct Mic {
@@ -78,6 +102,7 @@ impl Mic {
 
     /// Starts recording; returns the microphone's name.
     pub fn start(&self) -> Result<String, String> {
+        check_permission()?;
         let (tx, rx) = channel();
         self.tx.send(Command::Start(tx)).map_err(|_| "The microphone thread stopped.")?;
         rx.recv().map_err(|_| "The microphone thread stopped.".to_string())?

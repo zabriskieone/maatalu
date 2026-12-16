@@ -172,6 +172,9 @@ fn end_dictation(app: &AppHandle) {
         Err(e) => return announce(app, DictationEvent::error(e)),
     };
     let duration_ms = rec.started.elapsed().as_millis() as u64;
+    if maatalu_core::audio::is_silent(&pcm) && pcm.len() > 16_000 / 2 {
+        return announce(app, DictationEvent::error(recorder::SILENT.into()));
+    }
     let settings = state.settings.lock().unwrap().clone();
     let model_file = state.model_file(&settings.dictation_model);
     let (engine, busy, history_path, library_dir) = (state.engine.clone(), state.busy.clone(), state.history_path(), state.library_dir());

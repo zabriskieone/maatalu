@@ -1,0 +1,57 @@
+name: ci
+
+# Core tests and the interface build on every push; unsigned test builds of the app for
+# Apple-silicon Macs and Windows on every push to main and every pull request.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Core tests
+        run: cargo test -p maatalu-core
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - name: Interface
+        run: npm ci && npm run build
+
+  app:
+    if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            name: mac-apple-silicon
+            bundles: dmg
+          - os: windows-latest
+            name: windows
+            bundles: nsis
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Build (unsigned test build)
+        run: npx tauri build --bundles ${{ matrix.bundles }}
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Maatalu-${{ matrix.name }}-test-build
+          path: |
+            target/release/bundle/dmg/*.dmg
+            target/release/bundle/nsis/*.exe
+          retention-days: 14

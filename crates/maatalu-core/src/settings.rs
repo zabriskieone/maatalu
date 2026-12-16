@@ -1,0 +1,101 @@
+//! Everything Maatalu remembers about how you like it, saved as JSON in the app's data folder.
+
+use crate::cleanup::CleanupOptions;
+use crate::paste::Rules;
+use crate::shortcut::{Modifier, Shortcut};
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    /// Hold the shortcut while you speak; let go to paste.
+    Hold,
+    /// Tap to start, tap again to stop.
+    Toggle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    Light,
+    Dark,
+    Automatic,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    pub shortcut: Shortcut,
+    pub mode: Mode,
+    pub paste: Rules,
+    pub cleanup: CleanupOptions,
+    /// "auto" or a language code such as "en", "ta", "te".
+    pub language: String,
+    pub dictation_model: String,
+    pub meeting_model: String,
+    pub summary_engine: String,
+    pub open_at_login: bool,
+    pub show_in_menu_bar: bool,
+    pub show_in_dock: bool,
+    pub sounds: bool,
+    pub theme: Theme,
+    pub keep_history_days: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            shortcut: Shortcut::new(&[Modifier::Option], "Space"),
+            mode: Mode::Hold,
+            paste: Rules::default(),
+            cleanup: CleanupOptions::default(),
+            language: "auto".into(),
+            dictation_model: "parakeet-tdt-0.6b-v3".into(),
+            meeting_model: "whisper-large-v3-turbo".into(),
+            summary_engine: "apple-intelligence".into(),
+            open_at_login: true,
+            show_in_menu_bar: true,
+            show_in_dock: false,
+            sounds: true,
+            theme: Theme::Automatic,
+            keep_history_days: 90,
+        }
+    }
+}
+
+impl Settings {
+    /// Reads settings, falling back to the defaults for a missing file or any missing field.
+    pub fn load(path: &Path) -> Settings {
+        std::fs::read_to_string(path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    }
+
+    pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        if let Some(dir) = path.parent() { std::fs::create_dir_all(dir)?; }
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_vec_pretty(self).expect("settings serialise"))?;
+        std::fs::rename(tmp, path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trips_and_fills_in_missing_fields() {
+        let dir = std::env::temp_dir().join(format!("maatalu-settings-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        let mut s = Settings::default();
+        s.mode = Mode::Toggle;
+        s.cleanup.custom_words.push("Maatalu".into());
+        s.save(&path).unwrap();
+        assert_eq!(Settings::load(&path), s);
+        std::fs::write(&path, r#"{"mode":"toggle"}"#).unwrap();
+        let partial = Settings::load(&path);
+        assert_eq!(partial.mode, Mode::Toggle);
+        assert_eq!(partial.dictation_model, "parakeet-tdt-0.6b-v3");
+        assert_eq!(Settings::load(&dir.join("missing.json")), Settings::default());
+        std::fs::remove_dir_all(dir).ok();
+    }
+}

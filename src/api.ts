@@ -1,0 +1,60 @@
+// Typed calls into the Rust side (src-tauri/src/lib.rs).
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+
+export type Modifier = "control" | "option" | "shift" | "command" | "fn";
+export interface Shortcut { modifiers: Modifier[]; key: string }
+export type PasteMethod = "pasteRestore" | "type" | "copyOnly";
+export interface Settings {
+  shortcut: Shortcut;
+  mode: "hold" | "toggle";
+  paste: { default: PasteMethod; apps: Record<string, PasteMethod> };
+  cleanup: { removeFillers: boolean; fixPunctuation: boolean; customWords: string[] };
+  language: string;
+  dictationModel: string;
+  meetingModel: string;
+  summaryEngine: string;
+  openAtLogin: boolean;
+  showInMenuBar: boolean;
+  showInDock: boolean;
+  sounds: boolean;
+  theme: "light" | "dark" | "automatic";
+  keepHistoryDays: number;
+}
+export type Kind = "speech" | "speakers" | "helper" | "summary" | "cloud";
+export interface ModelView {
+  id: string; name: string; kind: Kind; family: string; parameters: string; languages: string[];
+  sizeBytes: number; live: boolean; speakers: boolean; translate: boolean; detectsLanguage: boolean;
+  license: string; description: string; engine: string; sources: string[]; curated: boolean; recommended: boolean;
+  download: { url: string; filename: string; sha256: string | null } | null;
+  installed: boolean; runsHere: boolean;
+}
+export interface SystemInfo {
+  platform: "mac" | "windows"; memoryGb: number; appleSilicon: boolean; version: string;
+  recommendation: { dictation: string; meetings: string; summaries: string };
+}
+export interface Check { ok: boolean; problem: string | null; note: string | null }
+export interface Dictation { id: string; text: string; app: string; at: number; model: string; durationMs: number }
+export interface Progress { id: string; received: number; total: number; done: boolean; error: string | null }
+
+/** True inside the Maatalu app; false in a plain browser (npm run dev without Tauri). */
+export const inApp = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+export const api = {
+  systemInfo: () => invoke<SystemInfo>("system_info"),
+  getSettings: () => invoke<Settings>("get_settings"),
+  saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
+  checkShortcut: (shortcut: Shortcut) => invoke<Check>("check_shortcut", { shortcut }),
+  displayShortcut: (shortcut: Shortcut) => invoke<string>("display_shortcut", { shortcut }),
+  listModels: () => invoke<ModelView[]>("list_models"),
+  downloadModel: (id: string) => invoke<void>("download_model", { id }),
+  deleteModel: (id: string) => invoke<void>("delete_model", { id }),
+  recentDictations: (limit: number) => invoke<Dictation[]>("recent_dictations", { limit }),
+  cleanText: (text: string) => invoke<string>("clean_text", { text }),
+};
+
+export const onProgress = (f: (p: Progress) => void): Promise<UnlistenFn> => listen<Progress>("download-progress", (e) => f(e.payload));
+export const onDictation = (f: (s: "start" | "stop") => void): Promise<UnlistenFn> => listen<"start" | "stop">("dictation", (e) => f(e.payload));
+
+export const fmtSize = (b: number) => (!b ? "—" : b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`);
+export const SOURCE: Record<string, string> = { handy: "Handy", meetily: "Meetily", maatalu: "New in Maatalu" };

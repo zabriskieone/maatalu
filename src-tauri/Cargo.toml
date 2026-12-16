@@ -1,0 +1,26 @@
+[package]
+name = "maatalu"
+description = "Dictation and meeting notes that stay on your computer."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "maatalu_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+maatalu-core = { path = "../crates/maatalu-core" }
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = [] }
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-opener = "2"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+futures-util = "0.3"
+sha2 = "0.10"
+sysinfo = "0.33"
+tokio = { version = "1", features = ["fs", "io-util"] }

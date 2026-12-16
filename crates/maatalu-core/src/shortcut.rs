@@ -1,5 +1,5 @@
 //! Dictation shortcuts: reading what the person pressed, checking it works, and showing it the
-//! way each system writes keys. Fixes Handy's confusing shortcut setup by explaining every problem.
+//! way each system writes keys. Every problem is explained in plain words.
 
 use serde::{Deserialize, Serialize};
 

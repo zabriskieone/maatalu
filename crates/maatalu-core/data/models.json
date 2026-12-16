@@ -1,5 +1,5 @@
 {
- "note": "Built by tools/build_catalog.py from Handy and Meetily (MIT). Sizes are each model's default download.",
+ "note": "Built by tools/build_catalog.py from tools/catalog-source.json and the lists in that script. Sizes are each model's default download.",
  "models": [
   {
    "id": "cohere-transcribe-2.0",
@@ -31,9 +31,6 @@
    "license": "apache-2.0",
    "description": "Most accurate multilingual model in 14 languages. Best with a GPU",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -72,9 +69,6 @@
    "license": "apache-2.0",
    "description": "Fast, accurate dictation in 14 languages on any hardware",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -100,9 +94,6 @@
    "license": "other",
    "description": "Best all-around choice for English dictation",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -159,9 +150,6 @@
    "license": "other",
    "description": "Fast and accurate transcription in many European languages",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -190,9 +178,6 @@
    "license": "cc-by-4.0",
    "description": "Tiny, fast, and runs well on any hardware",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -231,9 +216,6 @@
    "license": "apache-2.0",
    "description": "Consistently strong in many languages, best for Greek and Polish",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -357,9 +339,6 @@
    "license": "apache-2.0",
    "description": "Broadest language support, but may run a bit slow",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -397,9 +376,6 @@
    "license": "apache-2.0",
    "description": "Multilingual, very accurate in Italian and Spanish. Best on Apple Silicon or discrete GPUs",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -449,9 +425,6 @@
    "license": "cc-by-4.0",
    "description": "Best accuracy across 25 European languages",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -501,9 +474,6 @@
    "license": "cc-by-4.0",
    "description": "Fast and accurate, great overall multilingual pick",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": true,
    "download": {
@@ -529,9 +499,6 @@
    "license": "cc-by-4.0",
    "description": "Excellent English only model, runs on any hardware",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -586,9 +553,6 @@
    "license": "apache-2.0",
    "description": "Best for Chinese, Cantonese, and Asian languages with English",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -644,9 +608,6 @@
    "license": "other",
    "description": "Best for Japanese, good at Thai, Indonesian, Malay",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -696,9 +657,6 @@
    "license": "cc-by-4.0",
    "description": "Most accurate small model for European languages",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -724,9 +682,6 @@
    "license": "cc-by-4.0",
    "description": "Very accurate English. Slow without a GPU.",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -753,9 +708,6 @@
    "license": "apache-2.0",
    "description": "Best for Arabic and Arabic/English speakers",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -783,9 +735,6 @@
    "license": "other",
    "description": "Good for Mandarin, English, Japanese",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -811,9 +760,6 @@
    "license": "mit",
    "description": "Russian only.",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -839,9 +785,6 @@
    "license": "mit",
    "description": "Best for Russian dictation. English may be unreliable.",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -867,9 +810,6 @@
    "license": "apache-2.0",
    "description": "Extremely fast English transcription, best on GPU",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -900,9 +840,6 @@
    "license": "apache-2.0",
    "description": "Accurate with translation support. Best with GPU",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -928,9 +865,6 @@
    "license": "other",
    "description": "For clinicians dictating notes. Poor on general speech",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -956,9 +890,6 @@
    "license": "cc-by-4.0",
    "description": "Tiny English model, virtually instant even on CPU",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -984,9 +915,6 @@
    "license": "other",
    "description": "For overlapping speakers in meetings, not for solo dictation",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -1041,9 +969,6 @@
    "license": "apache-2.0",
    "description": "Top accuracy across languages. Best on Apple Silicon or a GPU",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -1073,9 +998,6 @@
    "license": "other",
    "description": "Instant Mandarin, Japanese, Korean on any machine. Weak Cantonese",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -1108,9 +1030,6 @@
    "license": "apache-2.0",
    "description": "Accurate with translation support. Best on Apple Silicon or a GPU.",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -1234,9 +1153,6 @@
    "license": "apache-2.0",
    "description": "Wide language support in a relatively small model.",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -1361,9 +1277,6 @@
    "license": "mit",
    "description": "Accurate in many languages. Slow without a GPU",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": true,
    "download": {
@@ -1390,9 +1303,6 @@
    "license": "apache-2.0",
    "description": "Taiwan Mandarin with English mixed in. Traditional script, no punctuation",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -1517,9 +1427,6 @@
    "license": "apache-2.0",
    "description": "Most languages at usable accuracy. Best on Apple Silicon or a GPU.",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -1548,9 +1455,6 @@
    "license": "cc-by-nc-4.0",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -1579,9 +1483,6 @@
    "license": "cc-by-4.0",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -1607,9 +1508,6 @@
    "license": "other",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -1655,9 +1553,6 @@
    "license": "mit",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -1683,9 +1578,6 @@
    "license": "mit",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -1711,9 +1603,6 @@
    "license": "mit",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -1740,9 +1629,6 @@
    "license": "mit",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -1773,9 +1659,6 @@
    "license": "apache-2.0",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -1805,9 +1688,6 @@
    "license": "apache-2.0",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -1837,9 +1717,6 @@
    "license": "apache-2.0",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -1865,9 +1742,6 @@
    "license": "cc-by-nc-sa-4.0",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -1999,9 +1873,6 @@
    "license": "apache-2.0",
    "description": "Shared spoken-language detector for multilingual transcription models",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2027,9 +1898,6 @@
    "license": "mit",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2055,9 +1923,6 @@
    "license": "other",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2083,9 +1948,6 @@
    "license": "other",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2111,9 +1973,6 @@
    "license": "other",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2139,9 +1998,6 @@
    "license": "other",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2167,9 +2023,6 @@
    "license": "other",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2195,9 +2048,6 @@
    "license": "other",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2223,9 +2073,6 @@
    "license": "mit",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2251,9 +2098,6 @@
    "license": "mit",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2279,9 +2123,6 @@
    "license": "mit",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2307,9 +2148,6 @@
    "license": "mit",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2335,9 +2173,6 @@
    "license": "other",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2363,9 +2198,6 @@
    "license": "other",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2391,9 +2223,6 @@
    "license": "other",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2419,9 +2248,6 @@
    "license": "other",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2447,9 +2273,6 @@
    "license": "other",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2475,9 +2298,6 @@
    "license": "other",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2504,9 +2324,6 @@
    "license": "apache-2.0",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2532,9 +2349,6 @@
    "license": "other",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": true,
    "download": {
@@ -2584,9 +2398,6 @@
    "license": "other",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2612,9 +2423,6 @@
    "license": "other",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2664,9 +2472,6 @@
    "license": "cc-by-sa-4.0",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2692,9 +2497,6 @@
    "license": "cc-by-4.0",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2720,9 +2522,6 @@
    "license": "cc-by-4.0",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2772,9 +2571,6 @@
    "license": "cc-by-4.0",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2800,9 +2596,6 @@
    "license": "cc-by-4.0",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2828,9 +2621,6 @@
    "license": "cc-by-4.0",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2856,9 +2646,6 @@
    "license": "cc-by-4.0",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2884,9 +2671,6 @@
    "license": "cc-by-4.0",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2910,9 +2694,6 @@
    "license": "apache-2.0",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -2936,9 +2717,6 @@
    "license": "mit",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": true,
    "download": {
@@ -2986,9 +2764,6 @@
    "license": "bsd-2-clause",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -3021,9 +2796,6 @@
    "license": "apache-2.0",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -3147,9 +2919,6 @@
    "license": "apache-2.0",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -3175,9 +2944,6 @@
    "license": "apache-2.0",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -3301,9 +3067,6 @@
    "license": "apache-2.0",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -3427,9 +3190,6 @@
    "license": "apache-2.0",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -3455,9 +3215,6 @@
    "license": "apache-2.0",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -3483,9 +3240,6 @@
    "license": "apache-2.0",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -3609,9 +3363,6 @@
    "license": "apache-2.0",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -3637,9 +3388,6 @@
    "license": "apache-2.0",
    "description": "",
    "engine": "transcribe-cpp",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -3665,9 +3413,6 @@
    "license": "mit",
    "description": "Compressed whisper.cpp build: a smaller download for slightly lower accuracy.",
    "engine": "whisper-cpp",
-   "sources": [
-    "meetily"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -3693,9 +3438,6 @@
    "license": "mit",
    "description": "Compressed whisper.cpp build: a smaller download for slightly lower accuracy.",
    "engine": "whisper-cpp",
-   "sources": [
-    "meetily"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -3721,9 +3463,6 @@
    "license": "mit",
    "description": "Compressed whisper.cpp build: a smaller download for slightly lower accuracy.",
    "engine": "whisper-cpp",
-   "sources": [
-    "meetily"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -3749,9 +3488,6 @@
    "license": "mit",
    "description": "Compressed whisper.cpp build: a smaller download for slightly lower accuracy.",
    "engine": "whisper-cpp",
-   "sources": [
-    "meetily"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -3777,9 +3513,6 @@
    "license": "mit",
    "description": "Compressed whisper.cpp build: a smaller download for slightly lower accuracy.",
    "engine": "whisper-cpp",
-   "sources": [
-    "meetily"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -3805,9 +3538,6 @@
    "license": "mit",
    "description": "Compressed whisper.cpp build: a smaller download for slightly lower accuracy.",
    "engine": "whisper-cpp",
-   "sources": [
-    "meetily"
-   ],
    "curated": false,
    "recommended": false,
    "download": {
@@ -3831,11 +3561,8 @@
    "translate": false,
    "detectsLanguage": true,
    "license": "cc-by-4.0",
-   "description": "Meetily's default: real time on Apple silicon, 25 European languages.",
+   "description": "Real time on Apple silicon, 25 European languages.",
    "engine": "onnx",
-   "sources": [
-    "meetily"
-   ],
    "curated": false,
    "recommended": false,
    "download": null
@@ -3857,9 +3584,6 @@
    "license": "cc-by-4.0",
    "description": "English only, smaller decoder.",
    "engine": "onnx",
-   "sources": [
-    "meetily"
-   ],
    "curated": false,
    "recommended": false,
    "download": null
@@ -3881,9 +3605,6 @@
    "license": "cc-by-4.0",
    "description": "Full precision: higher accuracy, slower.",
    "engine": "onnx",
-   "sources": [
-    "meetily"
-   ],
    "curated": false,
    "recommended": false,
    "download": null
@@ -3905,9 +3626,6 @@
    "license": "",
    "description": "Fastest; about 1 GB of memory.",
    "engine": "llama-cpp",
-   "sources": [
-    "meetily"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -3933,9 +3651,6 @@
    "license": "",
    "description": "Balanced quality and speed; about 3.5 GB of memory.",
    "engine": "llama-cpp",
-   "sources": [
-    "meetily"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -3959,11 +3674,8 @@
    "translate": false,
    "detectsLanguage": false,
    "license": "",
-   "description": "Balanced; Meetily's pick for most computers.",
+   "description": "Balanced; a good pick for most computers.",
    "engine": "llama-cpp",
-   "sources": [
-    "meetily"
-   ],
    "curated": true,
    "recommended": true,
    "download": {
@@ -3987,11 +3699,8 @@
    "translate": false,
    "detectsLanguage": false,
    "license": "",
-   "description": "Highest quality of Meetily's built-in models.",
+   "description": "Highest quality of the on-device summary models.",
    "engine": "llama-cpp",
-   "sources": [
-    "meetily"
-   ],
    "curated": true,
    "recommended": false,
    "download": {
@@ -4015,11 +3724,8 @@
    "translate": false,
    "detectsLanguage": false,
    "license": "",
-   "description": "On newer Macs, nothing to download. Handy uses it to clean up dictation.",
+   "description": "On newer Macs, nothing to download.",
    "engine": "apple",
-   "sources": [
-    "handy"
-   ],
    "curated": true,
    "recommended": true,
    "download": null
@@ -4041,9 +3747,6 @@
    "license": "",
    "description": "Use Ollama on this computer and pick any model you've pulled.",
    "engine": "ollama",
-   "sources": [
-    "meetily"
-   ],
    "curated": false,
    "recommended": false,
    "download": null
@@ -4063,10 +3766,6 @@
    "license": "",
    "description": "Your key. Summaries and dictation clean-up.",
    "engine": "cloud",
-   "sources": [
-    "handy",
-    "meetily"
-   ],
    "curated": false,
    "recommended": false,
    "download": null
@@ -4086,10 +3785,6 @@
    "license": "",
    "description": "Your key. Summaries, clean-up and cloud transcription.",
    "engine": "cloud",
-   "sources": [
-    "handy",
-    "meetily"
-   ],
    "curated": false,
    "recommended": false,
    "download": null
@@ -4109,9 +3804,6 @@
    "license": "",
    "description": "Your key. Added for Maatalu; neither reference app has it.",
    "engine": "cloud",
-   "sources": [
-    "maatalu"
-   ],
    "curated": false,
    "recommended": false,
    "download": null
@@ -4131,10 +3823,6 @@
    "license": "",
    "description": "Your key. Very fast hosted models; also cloud transcription.",
    "engine": "cloud",
-   "sources": [
-    "handy",
-    "meetily"
-   ],
    "curated": false,
    "recommended": false,
    "download": null
@@ -4154,10 +3842,6 @@
    "license": "",
    "description": "Your key. One key for many hosted models.",
    "engine": "cloud",
-   "sources": [
-    "handy",
-    "meetily"
-   ],
    "curated": false,
    "recommended": false,
    "download": null
@@ -4177,9 +3861,6 @@
    "license": "",
    "description": "Your key. Fast hosted models.",
    "engine": "cloud",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": null
@@ -4199,9 +3880,6 @@
    "license": "",
    "description": "Your key. Hosted GLM models.",
    "engine": "cloud",
-   "sources": [
-    "handy"
-   ],
    "curated": false,
    "recommended": false,
    "download": null
@@ -4221,9 +3899,6 @@
    "license": "",
    "description": "Your key. Cloud transcription.",
    "engine": "cloud",
-   "sources": [
-    "meetily"
-   ],
    "curated": false,
    "recommended": false,
    "download": null
@@ -4243,9 +3918,6 @@
    "license": "",
    "description": "Your key. Cloud transcription.",
    "engine": "cloud",
-   "sources": [
-    "meetily"
-   ],
    "curated": false,
    "recommended": false,
    "download": null
@@ -4265,10 +3937,6 @@
    "license": "",
    "description": "Your own endpoint and model, such as LM Studio.",
    "engine": "cloud",
-   "sources": [
-    "handy",
-    "meetily"
-   ],
    "curated": false,
    "recommended": false,
    "download": null

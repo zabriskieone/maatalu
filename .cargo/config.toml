@@ -1,4 +1,4 @@
 # Macs older than macOS 14.2 lack two CoreAudio functions the microphone library links; weak
-# linking lets Maatalu still open there (see the handy-recorder README).
+# linking lets Maatalu still open there (see the microphone library's README).
 [target.'cfg(target_os = "macos")']
 rustflags = ["-C", "link-arg=-Wl,-weak_framework,CoreAudio"]

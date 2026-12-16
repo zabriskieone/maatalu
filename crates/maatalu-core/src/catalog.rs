@@ -1,4 +1,4 @@
-//! The model catalogue: every model Handy and Meetily offer, plus cloud providers
+//! The model catalogue: speech, speaker and summary models that run on this computer, plus cloud providers
 //! (data/models.json, built by tools/build_catalog.py).
 
 use serde::{Deserialize, Serialize};
@@ -43,8 +43,6 @@ pub struct Model {
     pub description: String,
     /// Which runtime runs it: "transcribe-cpp", "whisper-cpp", "onnx", "llama-cpp", "apple", "ollama" or "cloud".
     pub engine: String,
-    /// Where it comes from: "handy", "meetily" or "maatalu".
-    pub sources: Vec<String>,
     pub curated: bool,
     pub recommended: bool,
     pub download: Option<Download>,

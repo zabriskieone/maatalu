@@ -493,7 +493,7 @@ fn import_model(state: State<AppState>, path: String) -> Result<String, String> 
     let src = PathBuf::from(&path);
     let name = src.file_name().ok_or("Pick a model file.")?.to_string_lossy().into_owned();
     if !name.to_ascii_lowercase().ends_with(".gguf") {
-        return Err("Maatalu runs speech models in GGUF format (the format transcribe.cpp and Handy use).".into());
+        return Err("Maatalu runs speech models in GGUF format, the format transcribe.cpp uses.".into());
     }
     // Make sure it really is a speech model before keeping it.
     transcribe_cpp::Model::load(&src).map_err(|e| format!("This file isn't a speech model Maatalu can run: {e}"))?;

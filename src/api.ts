@@ -28,7 +28,7 @@ export type Kind = "speech" | "speakers" | "helper" | "summary" | "cloud";
 export interface ModelView {
   id: string; name: string; kind: Kind; family: string; parameters: string; languages: string[];
   sizeBytes: number; live: boolean; speakers: boolean; translate: boolean; detectsLanguage: boolean;
-  license: string; description: string; engine: string; sources: string[]; curated: boolean; recommended: boolean;
+  license: string; description: string; engine: string; curated: boolean; recommended: boolean;
   download: { url: string; filename: string; sha256: string | null } | null;
   installed: boolean; runsHere: boolean;
 }
@@ -100,4 +100,3 @@ export const fmtTime = (ms: number) => {
 export const noteText = (n: Note) => n.segments.map((s) => (s.speaker ? `${s.speaker}: ` : "") + s.text).join("\n\n");
 
 export const fmtSize = (b: number) => (!b ? "—" : b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`);
-export const SOURCE: Record<string, string> = { handy: "Handy", meetily: "Meetily", maatalu: "New in Maatalu" };

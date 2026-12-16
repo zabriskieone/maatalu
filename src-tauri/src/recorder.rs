@@ -2,7 +2,7 @@
 //! "stop"; audio arrives as 16 kHz mono, ready for every speech model. The current loudness is
 //! kept for the listening pill's level meter.
 
-use handy_recorder::{AudioChunk, Recorder, RecorderConfig, Sink};
+use audio_capture::{AudioChunk, Recorder, RecorderConfig, Sink};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;

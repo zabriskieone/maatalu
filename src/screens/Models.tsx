@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, fmtSize, inApp, onProgress, SOURCE, type CustomModel, type Kind, type ModelView, type Settings, type SystemInfo } from "../api";
+import { api, fmtSize, inApp, onProgress, type CustomModel, type Kind, type ModelView, type Settings, type SystemInfo } from "../api";
 import { Icon } from "../icons";
 
 const KINDS: [Kind, string][] = [["speech", "Speech to text"], ["speakers", "Speaker labels"], ["helper", "Helpers"], ["summary", "Summaries on this computer"], ["cloud", "Cloud, with your key"]];
@@ -60,7 +60,7 @@ export default function Models({ info, settings, save }: { info: SystemInfo | nu
   return (
     <div className="wrap">
       <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-end" }}>
-        <div><h1>Models</h1><p className="lede">Every model Handy and Meetily offer, in one place.{info ? ` Picked for this computer: ${info.appleSilicon ? "Apple silicon" : info.platform === "mac" ? "Intel Mac" : "Windows PC"}, ${Math.round(info.memoryGb)} GB memory.` : ""}</p></div>
+        <div><h1>Models</h1><p className="lede">Speech, speaker and summary models that run on this computer, plus cloud AI with your own key.{info ? ` Picked for this computer: ${info.appleSilicon ? "Apple silicon" : info.platform === "mac" ? "Intel Mac" : "Windows PC"}, ${Math.round(info.memoryGb)} GB memory.` : ""}</p></div>
         <button className="btn" onClick={importOwn} disabled={!inApp || importing}>{importing ? "Checking the model…" : "Import your own model…"}</button>
       </div>
       {importError && <div className="banner">{importError}</div>}
@@ -105,7 +105,6 @@ export default function Models({ info, settings, save }: { info: SystemInfo | nu
                   {m.languages.length > 0 && !m.languages.includes("multi") && <span className="pill">{m.languages.length === 1 ? "1 language" : `${m.languages.length} languages`}</span>}
                   {m.live && <span className="pill">Live</span>}{m.speakers && <span className="pill">Speakers</span>}{m.translate && <span className="pill">Translate</span>}
                   {!m.runsHere && m.kind === "speech" && <span className="pill">Runs in a later version</span>}
-                  {m.sources.map((s) => <span key={s} className="pill src">{SOURCE[s] ?? s}</span>)}
                 </span>
                 {errors[m.id] && <div className="err">{errors[m.id]}</div>}
               </div>
@@ -126,7 +125,7 @@ export default function Models({ info, settings, save }: { info: SystemInfo | nu
           );
         })}
       </div>
-      <p className="note">Sources: Handy's model catalogue (@handy-computer/models 0.5.0) and Meetily's model lists, both MIT licensed. Downloads come straight from Hugging Face and are checked against their SHA-256 when the catalogue lists one.</p>
+      <p className="note">Models download straight from Hugging Face and are checked against their SHA-256 when one is listed. Each keeps its own licence, shown in its details.</p>
     </div>
   );
 }

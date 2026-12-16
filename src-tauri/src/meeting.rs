@@ -5,7 +5,7 @@
 
 use crate::speech::Engine;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use handy_recorder::{AudioChunk, Recorder, RecorderConfig, Sink};
+use audio_capture::{AudioChunk, Recorder, RecorderConfig, Sink};
 use maatalu_core::library::{self, Note, Segment, Source};
 use maatalu_core::meeting::{self as logic, Chunker, Track};
 use maatalu_core::settings::{MeetingAudio, Settings};

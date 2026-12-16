@@ -25,9 +25,9 @@ futures-util = "0.3"
 sha2 = "0.10"
 sysinfo = "0.33"
 tokio = { version = "1", features = ["fs", "io-util"] }
-# Speech: microphone capture and transcription come from the same open-source libraries Handy
-# uses (both MIT). transcribe-cpp builds transcribe.cpp from source, so builds need CMake.
-handy-recorder = "0.1.2"
+# Speech: microphone capture and transcription come from open-source libraries
+# (both MIT). transcribe-cpp builds transcribe.cpp from source, so builds need CMake.
+audio-capture = { package = "handy-recorder", version = "0.1.2" }
 enigo = "0.6.1"
 arboard = "3"
 active-win-pos-rs = "0.11"
@@ -35,7 +35,7 @@ plist = "1"
 symphonia = { version = "0.5.5", features = ["aac", "alac", "isomp4", "mp3", "aiff"] }
 rubato = "5"
 hound = "3.5"
-# The same audio library handy-recorder uses, for recording what the computer plays.
+# The audio library behind the microphone capture, for recording what the computer plays.
 cpal = { package = "handy-cpal", version = "=0.18.2" }
 
 # Apple Silicon Macs run models on the GPU through Metal; everything else uses the CPU for now.

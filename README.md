@@ -28,8 +28,8 @@ Test builds for Mac (Apple silicon) and Windows. Working now:
   back from any line, and export to Markdown, text, SRT or PDF.
 - **Import:** bring in audio or video (MP3, M4A, WAV, MP4, MOV and more) to transcribe it, or
   transcripts and notes (TXT, Markdown, SRT, VTT).
-- **Models:** every model from Handy and Meetily, downloads checked against their SHA-256, and
-  your own GGUF speech models.
+- **Models:** over 100 speech, speaker and summary models, downloads checked against their
+  SHA-256, and your own GGUF speech models.
 
 Coming next: the floating listening pill, sounds, open at login, then summaries and "Ask your
 meetings" (0.3). See [docs/plan.md](docs/plan.md).
@@ -60,8 +60,9 @@ MAATALU_TEST_MODEL=whisper-tiny.en-Q8_0.gguf MAATALU_TEST_AUDIO=hello.mp3 cargo 
 | `crates/maatalu-core` | The logic, tested without the interface: model catalogue and recommendations, shortcuts, paste rules, clean-up, settings, history, the Library and transcript formats, audio splitting, and meetings (live pieces, echo removal, speaker labels) |
 | `src-tauri` | The app: microphone (`recorder.rs`), meetings (`meeting.rs`), speech engine and speaker labels (`speech.rs`), pasting (`paster.rs`), file import (`importer.rs`), menu-bar icon, model downloads, and the commands the interface calls |
 | `src` | The interface (React) |
-| `tools` | `build_catalog.py`, which builds the model catalogue from Handy's and Meetily's lists |
+| `tools` | `build_catalog.py`, which builds the model catalogue |
 
 ## Licence
 
-MIT. Built on ideas and MIT-licensed work from Handy and Meetily; see [NOTICE.md](NOTICE.md).
+MIT. Open-source libraries and data Maatalu includes are listed with their licences in
+[NOTICE.md](NOTICE.md).

@@ -1,4 +1,4 @@
-//! How dictated text reaches the app you're in. Handy's paste was unreliable; Maatalu picks a
+//! How dictated text reaches the app you're in, reliably. Maatalu picks a
 //! method per app, learns from failures, never types into password fields, and when a paste
 //! fails it says so and leaves the text on the clipboard.
 

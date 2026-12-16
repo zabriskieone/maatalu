@@ -1,12 +1,15 @@
 //! The Maatalu app: the window, the menu-bar icon, the dictation shortcut, and the commands the
 //! interface calls. The logic lives in `maatalu-core`; this file connects it to the system.
 
+mod ai;
 mod importer;
 mod meeting;
 mod paster;
 mod recorder;
 mod speech;
 
+use maatalu_core::ask::{self, Passage};
+use maatalu_core::assist;
 use maatalu_core::catalog::{Catalog, Hardware, Kind, Model, Recommendation};
 use maatalu_core::cleanup;
 use maatalu_core::history::{self, Dictation};
@@ -205,7 +208,7 @@ fn end_dictation(app: &AppHandle) {
         let _ = history::append(&history_path, &Dictation { id: id.clone(), text: text.clone(), app: rec.app.name.clone(), at: now_secs(), model: settings.dictation_model.clone(), duration_ms });
         let _ = library::save(&library_dir, &Note {
             title: Note::title_from(&text), id, source: Source::Dictation, created: now_secs(), duration_ms,
-            model: settings.dictation_model.clone(), file_name: String::new(), audio: String::new(),
+            model: settings.dictation_model.clone(), file_name: String::new(), audio: String::new(), summary: None,
             segments: vec![Segment { start_ms: 0, end_ms: duration_ms, speaker: None, text: text.clone() }],
         });
         let message = match (outcome, plan) {
@@ -408,6 +411,95 @@ fn preload_model(state: State<AppState>) {
     }
 }
 
+// ---- Summaries and Ask ----
+
+#[tauri::command]
+async fn ai_status(state: State<'_, AppState>) -> Result<ai::Status, String> {
+    let settings = state.settings.lock().unwrap().clone();
+    Ok(ai::status(&settings))
+}
+
+#[tauri::command]
+async fn set_api_key(state: State<'_, AppState>, provider: String, key: String) -> Result<ai::Status, String> {
+    ai::set_key(&provider, &key)?;
+    let settings = state.settings.lock().unwrap().clone();
+    Ok(ai::status(&settings))
+}
+
+/// Sends a tiny request to check the engine works; returns what it said.
+#[tauri::command]
+async fn test_ai(state: State<'_, AppState>) -> Result<String, String> {
+    let settings = state.settings.lock().unwrap().clone();
+    let engine = ai::current(&settings)?;
+    let p = assist::Prompt { system: "Reply with one short sentence.".into(), user: "Say hello and name yourself.".into(), schema: None, max_tokens: 1_000 };
+    let reply = ai::complete(&engine, &p).await?;
+    Ok(format!("{} answered: {}", engine.label(), reply.trim().chars().take(200).collect::<String>()))
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SummaryProgress { id: String, step: usize, steps: usize }
+
+/// Summarises a note, in parts if it's long for the engine, and saves the summary with it.
+#[tauri::command]
+async fn summarize_note(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<Note, String> {
+    let settings = state.settings.lock().unwrap().clone();
+    let engine = ai::current(&settings)?;
+    let dir = state.library_dir();
+    let note = library::list(&dir).into_iter().find(|n| n.id == id).ok_or("That note is gone.")?;
+    let mut summary = ai::summarize(&engine, &note, |step, steps| { let _ = app.emit("summary-progress", SummaryProgress { id: id.clone(), step, steps }); }).await?;
+    summary.engine = engine.label();
+    summary.created = now_secs();
+    // Read the note again: it may have been renamed while the summary was being written.
+    let mut fresh = library::list(&dir).into_iter().find(|n| n.id == id).ok_or("That note was deleted.")?;
+    fresh.summary = Some(summary);
+    library::save(&dir, &fresh).map_err(|e| format!("Couldn't save the summary: {e}"))?;
+    Ok(fresh)
+}
+
+#[tauri::command]
+fn clear_summary(state: State<AppState>, id: String) -> Result<(), String> {
+    let dir = state.library_dir();
+    let mut note = library::list(&dir).into_iter().find(|n| n.id == id).ok_or("That note is gone.")?;
+    note.summary = None;
+    library::save(&dir, &note).map_err(|e| e.to_string())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Answer {
+    question: String,
+    /// The engine's answer, with [n] marks pointing into `passages` (1-based); none without an engine.
+    answer: Option<String>,
+    engine: Option<String>,
+    /// The passages the answer was written from, or the best matches when there's no answer.
+    passages: Vec<Passage>,
+    /// The passage numbers the answer cites, in order.
+    cited: Vec<usize>,
+    /// Why there's no answer, when there isn't one.
+    problem: Option<String>,
+}
+
+/// Answers a question from the Library (or one note) with an AI engine; falls back to the best matching moments.
+#[tauri::command]
+async fn ask_library(state: State<'_, AppState>, question: String, note_id: Option<String>) -> Result<Answer, String> {
+    let question = question.trim().to_string();
+    if question.is_empty() { return Err("Type a question first.".into()); }
+    let settings = state.settings.lock().unwrap().clone();
+    let mut notes = library::list(&state.library_dir());
+    if let Some(id) = &note_id { notes.retain(|n| &n.id == id); }
+    let matches = |n: usize| ask::search(&notes, &question, n);
+    let none = |problem: String, passages: Vec<Passage>| Answer { question: question.clone(), answer: None, engine: None, passages, cited: vec![], problem: Some(problem) };
+    let engine = match ai::current(&settings) {
+        Ok(e) => e,
+        Err(why) => return Ok(none(why, matches(8))),
+    };
+    match ai::answer(&engine, &notes, &question).await {
+        Ok((reply, passages, cited)) => Ok(Answer { question, answer: Some(reply), engine: Some(engine.label()), passages, cited, problem: None }),
+        Err(e) => Ok(none(e, matches(8))),
+    }
+}
+
 #[tauri::command]
 fn library_list(state: State<AppState>) -> Vec<Note> {
     library::list(&state.library_dir())
@@ -468,7 +560,7 @@ fn import_files(app: AppHandle, state: State<AppState>, paths: Vec<String>, mode
                         let segments = library::parse_transcript(&file, &text);
                         if segments.is_empty() { return Err("There's no text in this file.".into()); }
                         let duration_ms = segments.iter().map(|s| s.end_ms).max().unwrap_or(0);
-                        Ok(Note { id: new_id(), title: stem, source: Source::ImportedText, created: now_secs(), duration_ms, model: String::new(), file_name: file.clone(), audio: String::new(), segments })
+                        Ok(Note { id: new_id(), title: stem, source: Source::ImportedText, created: now_secs(), duration_ms, model: String::new(), file_name: file.clone(), audio: String::new(), summary: None, segments })
                     }
                     Some(_) => {
                         let pcm = importer::load_audio(&path)?;
@@ -476,7 +568,7 @@ fn import_files(app: AppHandle, state: State<AppState>, paths: Vec<String>, mode
                         let heard = engine.transcribe_long(mf, &pcm, &language, &words, true, |d| send(d * 0.99, false, None, None))?;
                         if heard.segments.is_empty() { return Err("Didn't hear any speech in this file.".into()); }
                         let duration_ms = (pcm.len() as u64 * 1000) / importer::RATE as u64;
-                        Ok(Note { id: new_id(), title: stem, source: Source::ImportedAudio, created: now_secs(), duration_ms, model: model_id.clone(), file_name: file.clone(), audio: String::new(), segments: heard.segments })
+                        Ok(Note { id: new_id(), title: stem, source: Source::ImportedAudio, created: now_secs(), duration_ms, model: model_id.clone(), file_name: file.clone(), audio: String::new(), summary: None, segments: heard.segments })
                     }
                     None => Err("Maatalu can't import this kind of file.".into()),
                 }
@@ -649,7 +741,8 @@ pub fn run() {
             toggle_dictation, mic_level, preload_model, library_list, library_delete, library_rename,
             import_files, import_model, custom_models, delete_custom_model, write_text_file,
             start_meeting, pause_meeting, stop_meeting, meeting_levels, has_speaker_model,
-            library_rename_speaker, recording_path, print_page
+            library_rename_speaker, recording_path, print_page, ai_status, set_api_key, test_ai,
+            summarize_note, clear_summary, ask_library
         ])
         .run(tauri::generate_context!())
         .expect("Maatalu failed to start");
@@ -714,5 +807,39 @@ mod engine_tests {
         for s in logic::merge(vec![], segs) {
             println!("[{:>6} → {:>6}] {}: {}", s.start_ms, s.end_ms, s.speaker.unwrap_or_default(), s.text);
         }
+    }
+
+    /// Summarises and asks about a made-up meeting with a local model server (Ollama, LM Studio,
+    /// llama.cpp) when MAATALU_TEST_LLM_URL and MAATALU_TEST_LLM_MODEL are set. Long notes are split
+    /// to exercise merging; MAATALU_TEST_LLM_CHUNK sets the piece size.
+    #[test]
+    fn summarizes_and_answers_with_a_local_model() {
+        let (Ok(url), Ok(model)) = (std::env::var("MAATALU_TEST_LLM_URL"), std::env::var("MAATALU_TEST_LLM_MODEL")) else { return };
+        let lines = [
+            (0, "Priya", "Thanks everyone. Two things today: the launch date and the beta feedback."),
+            (35_000, "Sam", "The beta testers loved import, but three of them said the meeting summary button was hard to find."),
+            (80_000, "Priya", "Then let's move Summarize to the top of the note. Sam, can you do that by Wednesday?"),
+            (110_000, "Sam", "Yes, I'll have it done by Wednesday."),
+            (150_000, "Lee", "On the launch: marketing needs two weeks for the website, so March 3rd is the earliest."),
+            (200_000, "Priya", "Agreed. We launch on March 3rd. Lee, please send the press kit to the design team by Friday."),
+            (240_000, "Lee", "Will do. I'll also book the photographer for the screenshots."),
+        ];
+        let note = Note {
+            id: "test".into(), title: "Launch sync".into(), source: Source::Meeting, created: 0, duration_ms: 260_000,
+            model: String::new(), file_name: String::new(), audio: String::new(), summary: None,
+            segments: lines.iter().map(|(t, who, text)| Segment { start_ms: *t, end_ms: t + 20_000, speaker: Some((*who).into()), text: (*text).into() }).collect(),
+        };
+        let engine = ai::Engine::Local { url: url.trim_end_matches('/').into(), model };
+        let steps = std::sync::Mutex::new(Vec::new());
+        let s = tauri::async_runtime::block_on(ai::summarize(&engine, &note, |a, b| steps.lock().unwrap().push((a, b)))).expect("summary");
+        println!("steps {:?}\n{}", steps.lock().unwrap(), serde_json::to_string_pretty(&s).unwrap());
+        assert!(!s.overview.is_empty());
+        assert!(s.points.iter().chain(&s.decisions).chain(&s.actions).any(|i| i.text.to_lowercase().contains("march") || i.text.contains("Wednesday")), "missed the key facts");
+        let (answer, passages, cited) = tauri::async_runtime::block_on(ai::answer(&engine, std::slice::from_ref(&note), "When are we launching, and why then?")).expect("answer");
+        println!("answer: {answer}\ncited {cited:?} of {}", passages.len());
+        assert!(answer.contains("March"), "answer missed the date: {answer}");
+        // Small local models often leave out the [n] marks; Ask then shows every passage it used.
+        let times: Vec<u64> = s.points.iter().chain(&s.decisions).chain(&s.actions).filter_map(|i| i.at_ms).collect();
+        assert!(times.iter().all(|t| lines.iter().any(|(start, _, _)| start == t)), "a time matches no line: {times:?}");
     }
 }

@@ -5,3 +5,5 @@ src-tauri/gen/
 *.part
 .DS_Store
 tsconfig.tsbuildinfo
+src-tauri/binaries/
+apple-ai/.build/

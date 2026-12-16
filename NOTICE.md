@@ -10,7 +10,13 @@ Maatalu includes these open-source libraries and data, under their own licences.
 | [enigo](https://github.com/enigo-rs/enigo), [arboard](https://github.com/1Password/arboard), [active-win-pos-rs](https://github.com/dimusic/active-win-pos-rs) | Pressing paste or typing, the clipboard, and which app has focus | MIT (arboard: MIT or Apache-2.0) |
 | [cpal](https://github.com/RustAudio/cpal) (as handy-cpal), [hound](https://github.com/ruuda/hound) | Recording the meeting's audio (Core Audio taps, WASAPI loopback), and WAV files | Apache-2.0 |
 | [Symphonia](https://github.com/pdeljanov/Symphonia), [Rubato](https://github.com/HEnquist/rubato) | Reading audio and video files for Import, and changing their sample rate | MPL-2.0; MIT or Apache-2.0 |
+| [keyring](https://github.com/hwchen/keyring-rs) | Keeping cloud AI keys in the macOS Keychain or Windows Credential Manager | MIT or Apache-2.0 |
+| [reqwest](https://github.com/seanmonstar/reqwest) | Model downloads and requests to the AI engine you choose | MIT or Apache-2.0 |
 
 Each speech and language model keeps its own licence, shown on the Models screen and in
 `crates/maatalu-core/data/models.json`. Models are downloaded from Hugging Face when you choose them;
 none are bundled with the app.
+
+Apple Intelligence runs through Apple's Foundation Models framework on the Mac; Maatalu doesn't include
+Apple's model. Claude, OpenAI and Gemini are used only when you choose them and add your own key; their
+terms apply to what you send them.

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, inApp, type Check, type Modifier, type PasteMethod, type Settings, type SystemInfo } from "../api";
+import { api, inApp, type AiStatus, type Check, type Modifier, type PasteMethod, type Settings, type SystemInfo } from "../api";
 import { Icon } from "../icons";
 
 const SECTIONS = [["general", "General", "settings"], ["dictation", "Dictation", "dictate"], ["models", "Models and AI", "models"],
@@ -14,10 +14,65 @@ const Group = ({ t, children }: { t: string; children: ReactNode }) => <section 
 const Switch = ({ on, set, label }: { on: boolean; set: (v: boolean) => void; label: string }) => (
   <button className="switch" role="switch" aria-checked={on} aria-label={label} onClick={() => set(!on)} />
 );
+const ENGINES: [string, string, boolean][] = [
+  ["apple-intelligence", "Apple Intelligence (on this Mac)", true], ["local", "Local model server (Ollama, LM Studio)", false],
+  ["anthropic", "Claude by Anthropic (your key)", false], ["openai", "OpenAI (your key)", false], ["gemini", "Google Gemini (your key)", false],
+  ["off", "Off", false],
+];
+const MODEL_HINT: Record<string, string> = { openai: "Model name from your OpenAI account", gemini: "Model name from Google AI Studio", local: "e.g. llama3.2 or qwen3" };
+const PROVIDER: Record<string, string> = { anthropic: "Anthropic", openai: "OpenAI", gemini: "Google" };
+
+/** Saves a text field when you leave it, not on every key. */
+const Text = ({ value, save, placeholder, label }: { value: string; save: (v: string) => void; placeholder?: string; label: string }) => {
+  const [v, setV] = useState(value);
+  useEffect(() => setV(value), [value]);
+  return <input className="tin" aria-label={label} value={v} placeholder={placeholder} onChange={(e) => setV(e.target.value)}
+    onBlur={() => v !== value && save(v.trim())} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />;
+};
+
+function AiGroup({ settings, set, info }: { settings: Settings; set: (p: Partial<Settings>) => void; info: SystemInfo | null }) {
+  const [st, setSt] = useState<AiStatus | null>(null);
+  const [key, setKey] = useState("");
+  const [test, setTest] = useState<{ ok: boolean; text: string } | null>(null);
+  const [testing, setTesting] = useState(false);
+  const e = settings.summaryEngine;
+  useEffect(() => { setTest(null); if (inApp) api.aiStatus().then(setSt).catch(() => {}); }, [e, settings.aiModels, settings.localUrl]);
+  const model = settings.aiModels[e] ?? "";
+  const setModel = (m: string) => set({ aiModels: { ...settings.aiModels, [e]: m } });
+  const saveKey = async (k: string) => { try { setSt(await api.setApiKey(e, k)); setKey(""); setTest(null); } catch (err) { setTest({ ok: false, text: String(err) }); } };
+  const runTest = async () => { setTesting(true); try { setTest({ ok: true, text: await api.testAi() }); } catch (err) { setTest({ ok: false, text: String(err) }); } setTesting(false); };
+  const cloud = e in PROVIDER;
+  return (
+    <Group t="Summaries and Ask">
+      <Row t="AI engine" d="Writes meeting summaries and answers questions in Ask.">
+        <select value={e} onChange={(ev) => set({ summaryEngine: ev.target.value })} aria-label="AI engine">
+          {ENGINES.filter(([, , mac]) => !mac || info?.platform !== "windows").map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select></Row>
+      {st && <Row t={st.ready ? "Ready" : "Not ready yet"} d={st.detail}>
+        {st.ready ? <button className="btn sm" onClick={runTest} disabled={testing}>{testing ? "Testing…" : "Test"}</button> : <span className="pill red">Needs setup</span>}</Row>}
+      {test && <div className={`aitest ${test.ok ? "ok" : ""}`}>{test.text}</div>}
+      {e === "anthropic" && st && <Row t="Model" d="US dollars per million tokens, in / out, paid to Anthropic. A one-hour meeting is about 9,000 words, so one Opus summary costs roughly 10 cents.">
+        <select value={model || st.claudeModels[0]?.[0]} onChange={(ev) => setModel(ev.target.value)} aria-label="Claude model">
+          {st.claudeModels.map(([id, l]) => <option key={id} value={id}>{l}</option>)}</select></Row>}
+      {(e === "openai" || e === "gemini" || e === "local") && <Row t="Model" d={MODEL_HINT[e]}><Text label="Model name" value={model} save={setModel} placeholder={e === "local" ? "llama3.2" : "Model name"} /></Row>}
+      {e === "local" && <Row t="Server address" d="Ollama's is http://localhost:11434/v1; LM Studio's is http://localhost:1234/v1."><Text label="Server address" value={settings.localUrl} save={(v) => set({ localUrl: v || "http://localhost:11434/v1" })} /></Row>}
+      {cloud && st && <Row t={`${PROVIDER[e]} API key`} d={st.hasKey[e] ? `Saved in your ${info?.platform === "windows" ? "Windows Credential Manager" : "Keychain"}, not in Maatalu's files.` : `Create one in your ${PROVIDER[e]} developer account, then paste it here.`}>
+        {st.hasKey[e]
+          ? <div className="keyrow"><span className="pill go"><Icon name="lock" />Saved</span><button className="btn sm ghost" onClick={() => saveKey("")}>Remove</button></div>
+          : <div className="keyrow"><input className="tin" type="password" autoComplete="off" aria-label="API key" placeholder="Paste key" value={key} onChange={(ev) => setKey(ev.target.value)} onKeyDown={(ev) => ev.key === "Enter" && key.trim() && saveKey(key)} />
+              <button className="btn sm pri" onClick={() => saveKey(key)} disabled={!key.trim()}>Save</button></div>}</Row>}
+      <Row t="What leaves your computer" d={cloud
+        ? `Only the transcript you summarise, or the passages a question is answered from, go to ${PROVIDER[e]}. Recordings never do.`
+        : "Nothing. Apple Intelligence and local models run on this computer."}>
+        <span className={`pill ${cloud ? "" : "go"}`}>{cloud ? "Text only" : "Nothing"}</span></Row>
+    </Group>
+  );
+}
+
 const PASTE: [PasteMethod, string][] = [["pasteRestore", "Paste, then restore my clipboard"], ["type", "Type the words out"], ["copyOnly", "Copy only"]];
 
-export default function SettingsScreen({ settings, save, info }: { settings: Settings | null; save: (s: Settings) => void; info: SystemInfo | null }) {
-  const [sec, setSec] = useState<Section>("general");
+export default function SettingsScreen({ settings, save, info, start }: { settings: Settings | null; save: (s: Settings) => void; info: SystemInfo | null; start?: string }) {
+  const [sec, setSec] = useState<Section>((SECTIONS.find((s) => s[0] === start)?.[0] as Section) ?? "general");
   const [listening, setListening] = useState(false);
   const [check, setCheck] = useState<Check | null>(null);
   const [keys, setKeys] = useState("");
@@ -91,12 +146,7 @@ export default function SettingsScreen({ settings, save, info }: { settings: Set
         <Row t="Dictation model" d={info ? `Recommended here: ${info.recommendation.dictation}` : undefined}><span className="pill">{settings.dictationModel}</span></Row>
         <Row t="Meeting model" d="For meetings and imported recordings. Change it in Models."><span className="pill">{settings.meetingModel}</span></Row>
       </Group>
-      <Group t="Summaries and Ask">
-        <Row t="Engine" d="Used from 0.3. Cloud engines use your own key, kept in the Keychain or Windows Credential Manager.">
-          <select value={settings.summaryEngine} onChange={(e) => set({ summaryEngine: e.target.value })} aria-label="Summary engine">
-            {[["apple-intelligence", "Apple Intelligence"], ["qwen3.5-2b", "Qwen 3.5 2B (on this computer)"], ["anthropic", "Anthropic Claude (your key)"], ["openai", "OpenAI (your key)"], ["gemini", "Google Gemini (your key)"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select></Row>
-      </Group>
+      <AiGroup settings={settings} set={set} info={info} />
     </>,
     privacy: <>
       <Group t="History">
@@ -116,7 +166,7 @@ export default function SettingsScreen({ settings, save, info }: { settings: Set
       <Row t="Theme"><div className="tabs">{(["light", "dark", "automatic"] as const).map((t) => <button key={t} aria-pressed={settings.theme === t} onClick={() => set({ theme: t })}>{t[0].toUpperCase() + t.slice(1)}</button>)}</div></Row>
     </Group>,
     about: <Group t="Maatalu">
-      <Row t="Version" d="Test build: dictation, import, the Library and meeting recording. Summaries and Ask come in 0.3."><span className="pill">{info?.version ?? "0.1.0"}</span></Row>
+      <Row t="Version" d="Test build: dictation, import, the Library, meeting recording, summaries and Ask."><span className="pill">{info?.version ?? "0.1.0"}</span></Row>
       <Row t="Made by Zabriskie Labs" d="Small, private apps that are free to use. zabriskielabs.com"><button className="btn" onClick={() => openUrl("https://zabriskielabs.com")}>Visit</button></Row>
       <Row t="Open source" d="MIT licence. Free, with no ads and no account."><button className="btn" onClick={() => openUrl("https://github.com/zabriskieone/maatalu")}>GitHub</button></Row>
       <Row t="Send feedback" d="The Zabriskie Labs form."><button className="btn" onClick={() => openUrl(`https://zabriskielabs.com/contact?topic=feedback&app=maatalu&v=${info?.version ?? "0.1.0"}`)}>Open form</button></Row>

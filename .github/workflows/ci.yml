@@ -31,7 +31,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          # macOS 26 runners have Xcode 26, which the Apple Intelligence helper needs.
+          - os: macos-26
             name: mac-apple-silicon
             bundles: dmg
           - os: windows-latest
@@ -46,6 +47,9 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm }
       - run: npm ci
+      - name: Apple Intelligence helper
+        if: runner.os == 'macOS'
+        run: xcodebuild -version && scripts/apple-ai.sh
       - name: Build (unsigned test build)
         run: npx tauri build --bundles ${{ matrix.bundles }}
       - uses: actions/upload-artifact@v5

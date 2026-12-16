@@ -4,6 +4,7 @@ use crate::cleanup::CleanupOptions;
 use crate::paste::Rules;
 use crate::shortcut::{Modifier, Shortcut};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,7 +45,13 @@ pub struct Settings {
     pub language: String,
     pub dictation_model: String,
     pub meeting_model: String,
+    /// Who writes summaries and answers questions: "apple-intelligence", "local" (Ollama, LM Studio and
+    /// other OpenAI-compatible servers), "anthropic", "openai", "gemini", or "off".
     pub summary_engine: String,
+    /// The model to ask, per engine; a missing entry uses that engine's default.
+    pub ai_models: BTreeMap<String, String>,
+    /// The address of a local model server.
+    pub local_url: String,
     pub open_at_login: bool,
     pub show_in_menu_bar: bool,
     pub show_in_dock: bool,
@@ -68,7 +75,9 @@ impl Default for Settings {
             language: "auto".into(),
             dictation_model: "parakeet-tdt-0.6b-v3".into(),
             meeting_model: "whisper-large-v3-turbo".into(),
-            summary_engine: "apple-intelligence".into(),
+            summary_engine: if cfg!(target_os = "macos") { "apple-intelligence" } else { "off" }.into(),
+            ai_models: BTreeMap::new(),
+            local_url: "http://localhost:11434/v1".into(),
             open_at_login: true,
             show_in_menu_bar: true,
             show_in_dock: false,

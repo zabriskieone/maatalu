@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { api, fmtTime, inApp, noteText, onImport, type ImportProgress, type Note, type NoteSource, type Settings } from "../api";
+import { api, fmtTime, inApp, noteText, onImport, onSummary, type AiStatus, type ImportProgress, type Item, type Note, type NoteSource, type Settings, type Summary, type SummaryProgress } from "../api";
 import { Icon } from "../icons";
 
 const KIND: Record<NoteSource, string> = { dictation: "Dictation", importedAudio: "Transcribed file", importedText: "Imported notes", meeting: "Meeting" };
@@ -15,10 +15,36 @@ function toSrt(n: Note) {
 function toMarkdown(n: Note) {
   const when = new Date(n.created * 1000).toLocaleString();
   const body = n.segments.map((s) => (s.endMs ? `**${fmtTime(s.startMs)}** ` : "") + (s.speaker ? `**${s.speaker}:** ` : "") + s.text).join("\n\n");
-  return `# ${n.title}\n\n_${KIND[n.source]} · ${when}${n.model ? ` · ${n.model}` : ""}_\n\n${body}\n`;
+  return `# ${n.title}\n\n_${KIND[n.source]} · ${when}${n.model ? ` · ${n.model}` : ""}_\n\n${n.summary ? summaryMarkdown(n.summary) : ""}${body}\n`;
+}
+function summaryMarkdown(s: Summary) {
+  const at = (i: Item) => (i.atMs != null ? ` (${fmtTime(i.atMs)})` : "");
+  const list = (t: string, items: Item[]) => (items.length ? `### ${t}\n\n${items.map((i) => `- ${i.text}${i.owner ? ` — ${i.owner}` : ""}${at(i)}`).join("\n")}\n\n` : "");
+  return `## Summary\n\n${s.overview}\n\n${list("Key points", s.points)}${list("Decisions", s.decisions)}${list("Action items", s.actions)}_Summary by ${s.engine}._\n\n## Transcript\n\n`;
 }
 
-export default function Library({ settings, focus }: { settings: Settings | null; focus?: string | null }) {
+function SummaryCard({ s, jump, again, remove, busy }: { s: Summary; jump: (ms: number) => void; again: () => void; remove: () => void; busy: boolean }) {
+  const row = (i: Item, k: number) => (
+    <li key={k}>
+      <span>{i.text}{i.owner && <span className="pill owner">{i.owner}</span>}</span>
+      {i.atMs != null && <button className="tsbtn" onClick={() => jump(i.atMs!)} title="Go to this moment">{fmtTime(i.atMs)}</button>}
+    </li>);
+  const sect = (t: string, items: Item[]) => items.length > 0 && <section><h4>{t}</h4><ul>{items.map(row)}</ul></section>;
+  return (
+    <section className="summary" aria-label="Summary">
+      <div className="sumhead"><h3><Icon name="spark" />Summary</h3>
+        <div className="tools"><button className="btn sm" onClick={again} disabled={busy}>Summarize again</button><button className="btn sm ghost" onClick={remove}>Remove</button></div></div>
+      <p className="overview">{s.overview}</p>
+      <div className="sumgrid">{sect("Key points", s.points)}{sect("Decisions", s.decisions)}{sect("Action items", s.actions)}</div>
+      <p className="note" style={{ marginTop: 10 }}>Written by {s.engine} on {new Date(s.created * 1000).toLocaleDateString()}. Check important details against the transcript.</p>
+    </section>
+  );
+}
+
+export default function Library({ settings, focus, askAbout, goSettings }: {
+  settings: Settings | null; focus?: { id: string; at?: number; n: number } | null;
+  askAbout: (id: string) => void; goSettings: () => void;
+}) {
   const [all, setAll] = useState<Note[]>([]);
   const [q, setQ] = useState("");
   const [sel, setSel] = useState<string | null>(null);
@@ -28,10 +54,21 @@ export default function Library({ settings, focus }: { settings: Settings | null
   const [audioSrc, setAudioSrc] = useState<string | null>(null);
   const [playing, setPlaying] = useState<number>(-1);
   const player = useRef<HTMLAudioElement>(null);
+  const [ai, setAi] = useState<AiStatus | null>(null);
+  const [summ, setSumm] = useState<SummaryProgress | null>(null);
+  const [summErr, setSummErr] = useState<string | null>(null);
+  const [lit, setLit] = useState(-1);
+  const pendingJump = useRef<number | null>(null);
 
   const reload = () => inApp && api.libraryList().then((n) => { setAll(n); setSel((s) => s ?? n[0]?.id ?? null); });
   useEffect(() => { reload(); }, []);
-  useEffect(() => { if (focus) { setSel(focus); reload(); } }, [focus]);
+  useEffect(() => { if (focus) { setSel(focus.id); pendingJump.current = focus.at ?? null; reload(); } }, [focus?.n]);
+  useEffect(() => { if (inApp) api.aiStatus().then(setAi).catch(() => {}); }, [settings?.summaryEngine]);
+  useEffect(() => {
+    if (!inApp) return;
+    const un = onSummary((p) => setSumm(p));
+    return () => { un.then((f) => f()); };
+  }, []);
   useEffect(() => {
     if (!inApp) return;
     const un = onImport((p) => {
@@ -52,6 +89,28 @@ export default function Library({ settings, focus }: { settings: Settings | null
     if (!note?.audio || !inApp) return;
     api.recordingPath(note.audio).then((p) => setAudioSrc(convertFileSrc(p))).catch(() => setAudioSrc(null));
   }, [note?.id, note?.audio]);
+  // Go to a moment: highlight and scroll to the line, and play from there when there's a recording.
+  const jump = (ms: number) => {
+    if (!note) return;
+    let i = note.segments.findIndex((s) => s.startMs <= ms && ms < Math.max(s.endMs, s.startMs + 1));
+    if (i < 0) i = Math.max(0, note.segments.findIndex((s) => s.startMs >= ms));
+    setLit(i);
+    document.getElementById(`seg-${i}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    const a = player.current;
+    if (a && audioSrc) { a.currentTime = ms / 1000; a.play().catch(() => {}); }
+    setTimeout(() => setLit(-1), 2500);
+  };
+  useEffect(() => {
+    if (note && pendingJump.current != null) { const ms = pendingJump.current; pendingJump.current = null; setTimeout(() => jump(ms), 60); }
+  }, [note?.id, all]);
+  const summarize = async () => {
+    if (!note) return;
+    setSummErr(null); setSumm({ id: note.id, step: 0, steps: 1 });
+    try { const n = await api.summarizeNote(note.id); setAll((x) => x.map((y) => (y.id === n.id ? n : y))); }
+    catch (e) { setSummErr(String(e)); }
+    setSumm(null);
+  };
+  const removeSummary = async () => { if (note) { await api.clearSummary(note.id); reload(); } };
   const seek = (i: number) => {
     const a = player.current; const s = note?.segments[i];
     if (!a || !s) return;
@@ -135,18 +194,29 @@ export default function Library({ settings, focus }: { settings: Settings | null
                     <button onClick={() => api.printPage().catch((e) => setProblem(String(e)))}>PDF (print dialog)</button>
                   </div>
                 </details>
+                <button className="btn" onClick={() => askAbout(note.id)} disabled={silentMeeting}><Icon name="ask" />Ask</button>
                 <button className="btn" onClick={() => rename(note)}>Rename</button>
                 <button className="btn ghost" onClick={() => remove(note)} aria-label="Delete this note">Delete</button>
               </div>
             </div>
             {audioSrc && <audio ref={player} className="audio" controls src={audioSrc} onTimeUpdate={onTime} />}
             {speakers.length > 0 && <div className="chips" aria-label="Speakers">{speakers.map((sp) => <button key={sp} className="chip" onClick={() => renameSpeaker(sp)} title="Rename everywhere in this note">{sp}</button>)}<span className="note" style={{ margin: 0 }}>Click a name to rename</span></div>}
+            {!silentMeeting && (note.summary
+              ? <SummaryCard s={note.summary} jump={jump} again={summarize} remove={removeSummary} busy={summ?.id === note.id} />
+              : <div className="sumcta">
+                  <div><b><Icon name="spark" />Summary and action items</b>
+                    <span>{summ?.id === note.id ? (summ.steps > 1 ? (summ.step < summ.steps - 1 ? `Summarizing part ${summ.step + 1} of ${summ.steps - 1}…` : "Putting the parts together…") : "Summarizing…")
+                      : ai ? ai.detail : "Summaries need an AI engine."}</span></div>
+                  {ai && !ai.ready ? <button className="btn" onClick={goSettings}>Set up</button>
+                    : <button className="btn pri" onClick={summarize} disabled={!inApp || summ?.id === note.id}>{summ?.id === note.id ? "Working…" : "Summarize"}</button>}
+                </div>)}
+            {summErr && <div className="banner" style={{ marginTop: 8 }}>{summErr}</div>}
             {silentMeeting && <div className="emptynote">
               <b>Nothing was transcribed.</b>
               <p>The recording was silent, which usually means Maatalu wasn't allowed to use the microphone. Check System Settings → Privacy & Security → Microphone (and Screen & System Audio Recording for the meeting's audio), then record again.</p>
             </div>}
             <div className="segs">{note.segments.map((s, i) => (
-              <div className={`seg ${i === playing ? "playing" : ""}`} key={i}>
+              <div className={`seg ${i === playing || i === lit ? "playing" : ""}`} key={i} id={`seg-${i}`}>
                 <span className="ts">{s.endMs > 0 && note.source !== "dictation"
                   ? (audioSrc ? <button className="linkbtn" onClick={() => seek(i)} title="Play from here">{fmtTime(s.startMs)}</button> : fmtTime(s.startMs)) : ""}</span>
                 <p>{s.speaker && <span className="spk" role="button" tabIndex={0} onClick={() => renameSpeaker(s.speaker!)} onKeyDown={(e) => e.key === "Enter" && renameSpeaker(s.speaker!)}>{s.speaker}</span>}{s.text}</p>

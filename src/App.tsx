@@ -7,7 +7,7 @@ import Library from "./screens/Library";
 import Meeting from "./screens/Meeting";
 import Models from "./screens/Models";
 import SettingsScreen from "./screens/Settings";
-import Soon from "./screens/Soon";
+import Ask from "./screens/Ask";
 
 const NAV = [
   ["dictate", "Dictate"], ["library", "Library"], ["meeting", "Meeting"], ["ask", "Ask"],
@@ -20,8 +20,13 @@ export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [info, setInfo] = useState<SystemInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [focusNote, setFocusNote] = useState<string | null>(null);
-  const openNote = (id: string) => { setFocusNote(id); setRoute("library"); };
+  const [focusNote, setFocusNote] = useState<{ id: string; at?: number; n: number } | null>(null);
+  const [askScope, setAskScope] = useState<string | null>(null);
+  // n changes on every call, so opening the same note again still jumps.
+  const openNote = (id: string, at?: number) => { setFocusNote((f) => ({ id, at, n: (f?.n ?? 0) + 1 })); setRoute("library"); };
+  const askAbout = (id: string | null) => { setAskScope(id); setRoute("ask"); };
+  const [settingsStart, setSettingsStart] = useState<string | undefined>();
+  const goAi = () => { setSettingsStart("models"); setRoute("settings"); };
 
   useEffect(() => {
     if (!inApp) return;
@@ -45,7 +50,7 @@ export default function App() {
 
   const link = (id: Route, label: string) => (
     <a key={id} className="nav" href={`#${id}`} aria-current={route === id ? "page" : "false"}
-      onClick={(e) => { e.preventDefault(); setRoute(id); }}>
+      onClick={(e) => { e.preventDefault(); setSettingsStart(undefined); setRoute(id); }}>
       <Icon name={id} /><span>{label}</span>
     </a>
   );
@@ -64,11 +69,11 @@ export default function App() {
         {!inApp && <div className="wrap"><div className="banner">This is the interface on its own. Run it inside Maatalu (npm run tauri dev) to use your settings and models.</div></div>}
         {error && <div className="wrap" style={{ paddingBottom: 0 }}><div className="banner">{error}</div></div>}
         {route === "dictate" && <Dictate settings={settings} save={save} />}
-        {route === "library" && <Library settings={settings} focus={focusNote} />}
+        {route === "library" && <Library settings={settings} focus={focusNote} askAbout={askAbout} goSettings={goAi} />}
         {route === "meeting" && <Meeting settings={settings} save={save} openNote={openNote} />}
-        {route === "ask" && <Soon title="Ask your meetings" release="0.3" text="Ask questions of everything you've recorded and get answers that quote the moment they came from. Summaries and action items arrive with it." />}
+        {route === "ask" && <Ask scope={askScope} setScope={setAskScope} openNote={openNote} goSettings={goAi} />}
         {route === "models" && <Models info={info} settings={settings} save={save} />}
-        {route === "settings" && <SettingsScreen settings={settings} save={save} info={info} />}
+        {route === "settings" && <SettingsScreen settings={settings} save={save} info={info} start={settingsStart} />}
       </main>
     </div>
   );

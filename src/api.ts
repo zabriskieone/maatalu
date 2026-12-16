@@ -14,6 +14,8 @@ export interface Settings {
   dictationModel: string;
   meetingModel: string;
   summaryEngine: string;
+  aiModels: Record<string, string>;
+  localUrl: string;
   openAtLogin: boolean;
   showInMenuBar: boolean;
   showInDock: boolean;
@@ -43,7 +45,13 @@ export type Outcome = "pasted" | "typed" | "copied" | "failed" | "needsPermissio
 export interface DictationEvent { state: "listening" | "transcribing" | "done" | "error"; text?: string; outcome?: Outcome; message?: string; app?: string }
 export type NoteSource = "dictation" | "importedAudio" | "importedText" | "meeting";
 export interface Segment { startMs: number; endMs: number; speaker?: string; text: string }
-export interface Note { id: string; title: string; source: NoteSource; created: number; durationMs: number; model: string; fileName: string; audio: string; segments: Segment[] }
+export interface Item { text: string; atMs?: number; owner?: string }
+export interface Summary { overview: string; points: Item[]; decisions: Item[]; actions: Item[]; engine: string; created: number }
+export interface Note { id: string; title: string; source: NoteSource; created: number; durationMs: number; model: string; fileName: string; audio: string; summary?: Summary; segments: Segment[] }
+export interface AiStatus { engine: string; ready: boolean; detail: string; cloud: boolean; hasKey: Record<string, boolean>; appleAvailable: boolean | null; claudeModels: [string, string][] }
+export interface Passage { noteId: string; noteTitle: string; created: number; startMs: number; endMs: number; timed: boolean; text: string; score: number }
+export interface Answer { question: string; answer: string | null; engine: string | null; passages: Passage[]; cited: number[]; problem: string | null }
+export interface SummaryProgress { id: string; step: number; steps: number }
 export interface MeetingState { state: "recording" | "paused" | "finishing" | "saved" | "error"; message?: string; noteId?: string; mic: boolean; system: boolean; systemProblem?: string }
 export interface LiveSegment { track: "mic" | "system"; startMs: number; endMs: number; text: string }
 export interface Levels { mic: number; system: number; elapsedMs: number; paused: boolean }
@@ -83,6 +91,12 @@ export const api = {
   renameSpeaker: (id: string, from: string, to: string) => invoke<void>("library_rename_speaker", { id, from, to }),
   recordingPath: (file: string) => invoke<string>("recording_path", { file }),
   printPage: () => invoke<void>("print_page"),
+  aiStatus: () => invoke<AiStatus>("ai_status"),
+  setApiKey: (provider: string, key: string) => invoke<AiStatus>("set_api_key", { provider, key }),
+  testAi: () => invoke<string>("test_ai"),
+  summarizeNote: (id: string) => invoke<Note>("summarize_note", { id }),
+  clearSummary: (id: string) => invoke<void>("clear_summary", { id }),
+  askLibrary: (question: string, noteId?: string | null) => invoke<Answer>("ask_library", { question, noteId: noteId ?? null }),
 };
 
 export const onProgress = (f: (p: Progress) => void): Promise<UnlistenFn> => listen<Progress>("download-progress", (e) => f(e.payload));
@@ -90,6 +104,7 @@ export const onDictation = (f: (e: DictationEvent) => void): Promise<UnlistenFn>
 export const onMeeting = (f: (s: MeetingState) => void): Promise<UnlistenFn> => listen<MeetingState>("meeting-state", (e) => f(e.payload));
 export const onSegment = (f: (s: LiveSegment) => void): Promise<UnlistenFn> => listen<LiveSegment>("meeting-segment", (e) => f(e.payload));
 export const onNavigate = (f: (route: string) => void): Promise<UnlistenFn> => listen<string>("navigate", (e) => f(e.payload));
+export const onSummary = (f: (p: SummaryProgress) => void): Promise<UnlistenFn> => listen<SummaryProgress>("summary-progress", (e) => f(e.payload));
 export const onImport = (f: (p: ImportProgress) => void): Promise<UnlistenFn> => listen<ImportProgress>("import-progress", (e) => f(e.payload));
 
 /** "1:05" or "1:02:03" from milliseconds. */

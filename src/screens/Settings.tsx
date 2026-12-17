@@ -74,6 +74,14 @@ const PASTE: [PasteMethod, string][] = [["pasteRestore", "Paste, then restore my
 export default function SettingsScreen({ settings, save, info, start }: { settings: Settings | null; save: (s: Settings) => void; info: SystemInfo | null; start?: string }) {
   const [sec, setSec] = useState<Section>((SECTIONS.find((s) => s[0] === start)?.[0] as Section) ?? "general");
   const [listening, setListening] = useState(false);
+  const [upd, setUpd] = useState<ReactNode | null>(null);
+  const checkNow = async () => {
+    setUpd("Checking…");
+    try {
+      const u = await api.checkUpdate();
+      setUpd(u ? <>Maatalu {u.version} is out. <button className="linkbtn" onClick={() => openUrl(u.download ?? u.page)}>Download it</button></> : "You have the latest version.");
+    } catch (e) { setUpd(String(e)); }
+  };
   const [check, setCheck] = useState<Check | null>(null);
   const [keys, setKeys] = useState("");
 
@@ -166,7 +174,10 @@ export default function SettingsScreen({ settings, save, info, start }: { settin
       <Row t="Theme"><div className="tabs">{(["light", "dark", "automatic"] as const).map((t) => <button key={t} aria-pressed={settings.theme === t} onClick={() => set({ theme: t })}>{t[0].toUpperCase() + t.slice(1)}</button>)}</div></Row>
     </Group>,
     about: <Group t="Maatalu">
-      <Row t="Version" d="Test build: dictation, import, the Library, meeting recording, summaries and Ask."><span className="pill">{info?.version ?? "0.1.0"}</span></Row>
+      <Row t="Version" d="Dictation, import, the Library, meeting recording, summaries, Ask, and your own notes and files on a meeting."><span className="pill">{info?.version ?? "0.1.0"}</span></Row>
+      <Row t="Check for updates" d={upd ?? "Once a day, Maatalu asks GitHub for the latest version number. Nothing about you or your notes is sent."}>
+        <span style={{ display: "flex", gap: 10, alignItems: "center" }}><button className="btn" onClick={checkNow} disabled={!inApp || upd === "Checking…"}>Check now</button>
+          <Switch label="Check for updates" on={settings.checkUpdates} set={(v) => set({ checkUpdates: v })} /></span></Row>
       <Row t="Made by Zabriskie Labs" d="Small, private apps that are free to use. zabriskielabs.com"><button className="btn" onClick={() => openUrl("https://zabriskielabs.com")}>Visit</button></Row>
       <Row t="Open source" d="MIT licence. Free, with no ads and no account."><button className="btn" onClick={() => openUrl("https://github.com/zabriskieone/maatalu")}>GitHub</button></Row>
       <Row t="Send feedback" d="The Zabriskie Labs form."><button className="btn" onClick={() => openUrl(`https://zabriskielabs.com/contact?topic=feedback&app=maatalu&v=${info?.version ?? "0.1.0"}`)}>Open form</button></Row>

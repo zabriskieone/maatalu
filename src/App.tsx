@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, inApp, onNavigate, type Settings, type SystemInfo } from "./api";
+import { api, inApp, onNavigate, type Settings, type SystemInfo, type Update } from "./api";
 import { Icon, Logo } from "./icons";
 import Dictate from "./screens/Dictate";
 import Library from "./screens/Library";
@@ -36,6 +36,24 @@ export default function App() {
     return () => { un.then((f) => f()); };
   }, []);
 
+  // A newer version, checked at most once a day when the setting is on. Only GitHub is asked.
+  const [update, setUpdate] = useState<Update | null>(null);
+  useEffect(() => {
+    if (!inApp || !settings?.checkUpdates) return;
+    const read = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
+    const last = Number(read("maatalu.updateChecked") ?? 0);
+    if (Date.now() - last < 20 * 3600 * 1000) {
+      try { const u = JSON.parse(read("maatalu.update") ?? "null") as Update | null; if (u && u.version !== read("maatalu.skip")) setUpdate(u); } catch { /* none kept */ }
+      return;
+    }
+    const t = setTimeout(() => api.checkUpdate().then((u) => {
+      try { localStorage.setItem("maatalu.updateChecked", String(Date.now())); localStorage.setItem("maatalu.update", JSON.stringify(u)); } catch { /* fine */ }
+      if (u && u.version !== read("maatalu.skip")) setUpdate(u);
+    }).catch(() => {}), 4000);
+    return () => clearTimeout(t);
+  }, [settings?.checkUpdates]);
+  const later = () => { if (update) { try { localStorage.setItem("maatalu.skip", update.version); } catch { /* fine */ } } setUpdate(null); };
+
   // Light, dark or follow the system.
   useEffect(() => {
     const t = settings?.theme;
@@ -68,6 +86,10 @@ export default function App() {
       <main id="view">
         {!inApp && <div className="wrap"><div className="banner">This is the interface on its own. Run it inside Maatalu (npm run tauri dev) to use your settings and models.</div></div>}
         {error && <div className="wrap" style={{ paddingBottom: 0 }}><div className="banner">{error}</div></div>}
+        {update && <div className="update" role="status"><Icon name="up" /><span><b>Maatalu {update.version}</b> is out.</span>
+          <button className="btn pri" onClick={() => openUrl(update.download ?? update.page)}>Download</button>
+          <button className="btn" onClick={() => openUrl(update.page)}>What's new</button>
+          <button className="btn ghost" onClick={later}>Not now</button></div>}
         {route === "dictate" && <Dictate settings={settings} save={save} />}
         {route === "library" && <Library settings={settings} focus={focusNote} askAbout={askAbout} goSettings={goAi} />}
         {route === "meeting" && <Meeting settings={settings} save={save} openNote={openNote} />}

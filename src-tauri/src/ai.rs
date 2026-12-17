@@ -326,9 +326,9 @@ pub async fn summarize(engine: &Engine, note: &Note, progress: impl Fn(usize, us
 
 /// Answers a question from the notes' best passages. Returns the answer, the passages it was given
 /// (numbered from 1 in the answer) and the numbers it cites. Errors if nothing matches.
-pub async fn answer(engine: &Engine, notes: &[Note], question: &str) -> Result<(String, Vec<Passage>, Vec<usize>), String> {
+pub async fn answer(engine: &Engine, notes: &[Note], question: &str, ranked: Vec<Passage>) -> Result<(String, Vec<Passage>, Vec<usize>), String> {
     let lim = engine.limits();
-    let passages = ask::context(notes, question, lim.ask_chars);
+    let passages = ask::context_from(notes, ranked, lim.ask_chars);
     if passages.is_empty() {
         return Err("Nothing in your Library matches that question. Try other words, or ask about one note.".into());
     }

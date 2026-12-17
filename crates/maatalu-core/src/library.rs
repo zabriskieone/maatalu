@@ -26,6 +26,23 @@ pub struct Segment {
     pub text: String,
 }
 
+/// A file added to a note: slides, an agenda, notes from someone else. Kept in the note's own folder.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Attachment {
+    /// The stored copy's name inside the note's attachments folder.
+    pub file: String,
+    /// The name it had when it was added.
+    pub name: String,
+    /// Seconds since 1970.
+    pub added: u64,
+    pub bytes: u64,
+    /// Text read from it (plain text, Markdown, subtitles, CSV), used by summaries and Ask; empty when
+    /// Maatalu can't read the file's text.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Note {
@@ -46,6 +63,11 @@ pub struct Note {
     /// An AI summary, once one has been made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<crate::assist::Summary>,
+    /// The person's own notes on it, typed in Maatalu.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub my_notes: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<Attachment>,
     pub segments: Vec<Segment>,
 }
 
@@ -159,6 +181,46 @@ pub fn parse_transcript(file_name: &str, text: &str) -> Vec<Segment> {
     if lower.ends_with(".srt") || lower.ends_with(".vtt") { parse_subtitles(text) } else { parse_plain(text) }
 }
 
+/// The most text kept from one added file.
+pub const MAX_ATTACHMENT_TEXT: usize = 200_000;
+
+/// The readable text of an added file, by its name: plain text, Markdown and CSV as they are, subtitles
+/// without their numbers and times. Empty for anything else (PDFs, slides, images), which are kept but not read.
+pub fn attachment_text(file_name: &str, bytes: &[u8]) -> String {
+    let ext = file_name.rsplit('.').next().unwrap_or_default().to_ascii_lowercase();
+    let raw = String::from_utf8_lossy(bytes);
+    let text = match ext.as_str() {
+        "srt" | "vtt" => parse_subtitles(&raw).into_iter().map(|s| s.text).collect::<Vec<_>>().join("\n"),
+        "txt" | "md" | "markdown" | "csv" | "tsv" => raw.replace("\r\n", "\n"),
+        _ => return String::new(),
+    };
+    let text = text.trim();
+    match text.char_indices().nth(MAX_ATTACHMENT_TEXT) {
+        Some((cut, _)) => text[..cut].to_string(),
+        None => text.to_string(),
+    }
+}
+
+/// A safe file name for a stored copy: no folders or odd characters, and not one already `taken`.
+pub fn stored_name(name: &str, taken: &[String]) -> String {
+    let base: String = name.rsplit(['/', '\\']).next().unwrap_or_default().chars()
+        .map(|c| if c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ' | '(' | ')') { c } else { '_' })
+        .collect();
+    let base = base.trim().trim_start_matches('.').to_string();
+    let base = if base.is_empty() { "file".to_string() } else { base };
+    let (stem, ext) = match base.rfind('.') {
+        Some(i) if i > 0 => (base[..i].to_string(), base[i..].to_string()),
+        _ => (base.clone(), String::new()),
+    };
+    let mut candidate = base.clone();
+    let mut n = 2;
+    while taken.iter().any(|t| t.eq_ignore_ascii_case(&candidate)) {
+        candidate = format!("{stem} ({n}){ext}");
+        n += 1;
+    }
+    candidate
+}
+
 /// What kind of file an import is, by extension.
 pub fn import_kind(file_name: &str) -> Option<Source> {
     let ext = file_name.rsplit('.').next()?.to_ascii_lowercase();
@@ -208,7 +270,7 @@ mod tests {
     fn notes_round_trip_newest_first() {
         let dir = std::env::temp_dir().join(format!("maatalu-lib-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let mk = |id: &str, created| Note { id: id.into(), title: "t".into(), source: Source::Dictation, created, duration_ms: 0, model: String::new(), file_name: String::new(), audio: String::new(), summary: None, segments: vec![Segment { start_ms: 0, end_ms: 0, speaker: None, text: id.into() }] };
+        let mk = |id: &str, created| Note { id: id.into(), title: "t".into(), source: Source::Dictation, created, duration_ms: 0, model: String::new(), file_name: String::new(), audio: String::new(), summary: None, my_notes: String::new(), attachments: Vec::new(), segments: vec![Segment { start_ms: 0, end_ms: 0, speaker: None, text: id.into() }] };
         save(&dir, &mk("a", 1)).unwrap();
         save(&dir, &mk("b", 2)).unwrap();
         let all = list(&dir);
@@ -226,5 +288,24 @@ mod tests {
         assert_eq!(import_kind("call.M4A"), Some(Source::ImportedAudio));
         assert_eq!(import_kind("notes.vtt"), Some(Source::ImportedText));
         assert_eq!(import_kind("photo.png"), None);
+    }
+
+    #[test]
+    fn attachment_text_by_kind() {
+        assert_eq!(attachment_text("agenda.md", b"# Agenda\r\n- Budget\r\n"), "# Agenda\n- Budget");
+        assert_eq!(attachment_text("call.srt", b"1\n00:00:01,000 --> 00:00:02,000\nHello there\n\n"), "Hello there");
+        assert_eq!(attachment_text("slides.pdf", b"%PDF-1.7"), "");
+        let long = "a".repeat(MAX_ATTACHMENT_TEXT + 10);
+        assert_eq!(attachment_text("x.txt", long.as_bytes()).len(), MAX_ATTACHMENT_TEXT);
+    }
+
+    #[test]
+    fn stored_names_are_safe_and_unique() {
+        assert_eq!(stored_name("../../etc/passwd", &[]), "passwd");
+        assert_eq!(stored_name("C:\\Users\\me\\Q3 plan.pdf", &[]), "Q3 plan.pdf");
+        assert_eq!(stored_name(".hidden", &[]), "hidden");
+        assert_eq!(stored_name("a:b?.txt", &[]), "a_b_.txt");
+        assert_eq!(stored_name("plan.pdf", &["plan.pdf".into(), "plan (2).pdf".into()]), "plan (3).pdf");
+        assert_eq!(stored_name("", &[]), "file");
     }
 }

@@ -2,12 +2,18 @@
 //
 //   maatalu-apple-ai --check          -> {"available": true} or {"available": false, "reason": "..."}
 //   maatalu-apple-ai < request.json   -> {"text": "..."} or {"error": "..."}
+//   maatalu-apple-ai --embed < texts.json -> {"language": "en", "revision": 1, "vectors": [[...], ...]}
+//
+// texts.json: {"sample": "text to judge the language by", "texts": ["...", ...]}. --embed uses the
+// NaturalLanguage framework's sentence embeddings, which ship with macOS and need no Apple Intelligence.
+// A text it can't embed gets an empty vector; a language with no sentence model gets {"error": ...}.
 //
 // request.json: {"instructions": "...", "prompt": "...", "maxTokens": 900, "schema": {JSON schema} | null}
 // With a schema, Apple's guided generation shapes the answer, so it is always valid JSON of that shape.
 // Nothing leaves the Mac: the model runs on device.
 import Foundation
 import FoundationModels
+import NaturalLanguage
 
 func emit(_ object: [String: Any]) {
     if let data = try? JSONSerialization.data(withJSONObject: object) {
@@ -56,6 +62,31 @@ func isFinal(_ error: Error) -> Bool {
     let text = String(describing: error).lowercased()
     return ["exceededcontextwindow", "contextsizeexceeded", "guardrailviolation", "refusal", "ratelimited",
             "concurrentrequests", "assetsunavailable", "unsupportedlanguage"].contains { text.contains($0) }
+}
+
+if CommandLine.arguments.contains("--embed") {
+    let input = FileHandle.standardInput.readDataToEndOfFile()
+    guard let request = (try? JSONSerialization.jsonObject(with: input)) as? [String: Any],
+          let texts = request["texts"] as? [String] else {
+        emit(["error": "bad request"])
+        exit(1)
+    }
+    let recognizer = NLLanguageRecognizer()
+    recognizer.processString((request["sample"] as? String) ?? texts.prefix(40).joined(separator: "\n"))
+    let language = recognizer.dominantLanguage ?? .english
+    guard let embedding = NLEmbedding.sentenceEmbedding(for: language) else {
+        emit(["error": "unsupported language", "language": language.rawValue])
+        exit(0)
+    }
+    var vectors: [[Double]] = []
+    vectors.reserveCapacity(texts.count)
+    for text in texts {
+        let v = embedding.vector(for: String(text.prefix(2000))) ?? []
+        // Four decimal places is plenty for ranking and keeps the reply small.
+        vectors.append(v.map { ($0 * 10000).rounded() / 10000 })
+    }
+    emit(["language": language.rawValue, "revision": embedding.revision, "vectors": vectors])
+    exit(0)
 }
 
 let model = SystemLanguageModel.default

@@ -3,6 +3,7 @@
 
 mod ai;
 mod importer;
+mod meaning;
 mod meeting;
 mod paster;
 mod recorder;
@@ -13,7 +14,7 @@ use maatalu_core::assist;
 use maatalu_core::catalog::{Catalog, Hardware, Kind, Model, Recommendation};
 use maatalu_core::cleanup;
 use maatalu_core::history::{self, Dictation};
-use maatalu_core::library::{self, Note, Segment, Source};
+use maatalu_core::library::{self, Attachment, Note, Segment, Source};
 use maatalu_core::settings::{Mode, Settings};
 use maatalu_core::shortcut::{Check, Platform, Shortcut};
 use serde::Serialize;
@@ -48,6 +49,9 @@ impl AppState {
     fn library_dir(&self) -> PathBuf { self.data_dir.join("library") }
     fn custom_dir(&self) -> PathBuf { self.data_dir.join("models").join("custom") }
     fn recordings_dir(&self) -> PathBuf { self.data_dir.join("recordings") }
+    /// Files added to a note, in a folder per note.
+    fn attachments_dir(&self, id: &str) -> PathBuf { self.data_dir.join("attachments").join(id) }
+    fn meaning_path(&self) -> PathBuf { self.data_dir.join("meaning.bin") }
 
     /// The first downloaded speaker-labelling model, if any.
     fn speaker_model(&self) -> Option<PathBuf> {
@@ -208,7 +212,7 @@ fn end_dictation(app: &AppHandle) {
         let _ = history::append(&history_path, &Dictation { id: id.clone(), text: text.clone(), app: rec.app.name.clone(), at: now_secs(), model: settings.dictation_model.clone(), duration_ms });
         let _ = library::save(&library_dir, &Note {
             title: Note::title_from(&text), id, source: Source::Dictation, created: now_secs(), duration_ms,
-            model: settings.dictation_model.clone(), file_name: String::new(), audio: String::new(), summary: None,
+            model: settings.dictation_model.clone(), file_name: String::new(), audio: String::new(), summary: None, my_notes: String::new(), attachments: Vec::new(),
             segments: vec![Segment { start_ms: 0, end_ms: duration_ms, speaker: None, text: text.clone() }],
         });
         let message = match (outcome, plan) {
@@ -478,6 +482,8 @@ struct Answer {
     cited: Vec<usize>,
     /// Why there's no answer, when there isn't one.
     problem: Option<String>,
+    /// Whether passages were also matched by meaning (on a Mac), not just by words.
+    by_meaning: bool,
 }
 
 /// Answers a question from the Library (or one note) with an AI engine; falls back to the best matching moments.
@@ -488,15 +494,25 @@ async fn ask_library(state: State<'_, AppState>, question: String, note_id: Opti
     let settings = state.settings.lock().unwrap().clone();
     let mut notes = library::list(&state.library_dir());
     if let Some(id) = &note_id { notes.retain(|n| &n.id == id); }
-    let matches = |n: usize| ask::search(&notes, &question, n);
-    let none = |problem: String, passages: Vec<Passage>| Answer { question: question.clone(), answer: None, engine: None, passages, cited: vec![], problem: Some(problem) };
+    // Rank by words and, on a Mac, by meaning. Making vectors for new passages can take a moment the first time.
+    let (index, whole) = (state.meaning_path(), note_id.is_none());
+    let (ranked, by_meaning, notes) = {
+        let q = question.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let mut embed = |query: &str, texts: &[String]| meaning::vectors(&index, query, texts, whole);
+            let (ranked, used) = ask::search_hybrid(&notes, &q, 40, &mut embed);
+            (ranked, used, notes)
+        }).await.map_err(|e| e.to_string())?
+    };
+    let best: Vec<Passage> = ranked.iter().take(8).cloned().collect();
+    let none = |problem: String, passages: Vec<Passage>| Answer { question: question.clone(), answer: None, engine: None, passages, cited: vec![], problem: Some(problem), by_meaning };
     let engine = match ai::current(&settings) {
         Ok(e) => e,
-        Err(why) => return Ok(none(why, matches(8))),
+        Err(why) => return Ok(none(why, best)),
     };
-    match ai::answer(&engine, &notes, &question).await {
-        Ok((reply, passages, cited)) => Ok(Answer { question, answer: Some(reply), engine: Some(engine.label()), passages, cited, problem: None }),
-        Err(e) => Ok(none(e, matches(8))),
+    match ai::answer(&engine, &notes, &question, ranked).await {
+        Ok((reply, passages, cited)) => Ok(Answer { question, answer: Some(reply), engine: Some(engine.label()), passages, cited, problem: None, by_meaning }),
+        Err(e) => Ok(none(e, best)),
     }
 }
 
@@ -510,8 +526,119 @@ fn library_delete(state: State<AppState>, id: String) -> Result<(), String> {
     let dir = state.library_dir();
     if let Some(n) = library::list(&dir).into_iter().find(|n| n.id == id) {
         if !n.audio.is_empty() && !n.audio.contains(['/', '\\']) { let _ = std::fs::remove_file(state.recordings_dir().join(&n.audio)); }
+        if !n.attachments.is_empty() && safe_id(&id) { let _ = std::fs::remove_dir_all(state.attachments_dir(&id)); }
     }
     library::delete(&dir, &id).map_err(|e| e.to_string())
+}
+
+/// Note ids are generated hex; anything else is refused before it touches a path.
+fn safe_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+fn load_note(state: &AppState, id: &str) -> Result<Note, String> {
+    if !safe_id(id) { return Err("That note is gone.".into()); }
+    library::list(&state.library_dir()).into_iter().find(|n| n.id == id).ok_or_else(|| "That note is gone.".into())
+}
+
+/// The most one added file may be.
+const MAX_ATTACHMENT_BYTES: u64 = 500 * 1024 * 1024;
+
+#[tauri::command]
+fn note_set_notes(state: State<AppState>, id: String, text: String) -> Result<Note, String> {
+    let mut note = load_note(&state, &id)?;
+    note.my_notes = text.trim_end().chars().take(100_000).collect();
+    library::save(&state.library_dir(), &note).map_err(|e| e.to_string())?;
+    Ok(note)
+}
+
+/// Copies files into the note's folder and reads their text where Maatalu can.
+#[tauri::command]
+async fn note_add_files(state: State<'_, AppState>, id: String, paths: Vec<String>) -> Result<Note, String> {
+    let mut note = load_note(&state, &id)?;
+    let dir = state.attachments_dir(&id);
+    let library_dir = state.library_dir();
+    tauri::async_runtime::spawn_blocking(move || {
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let mut skipped = Vec::new();
+        for p in paths {
+            let src = PathBuf::from(&p);
+            let name = src.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "file".into());
+            let meta = match std::fs::metadata(&src) { Ok(m) if m.is_file() => m, _ => { skipped.push(name); continue } };
+            if meta.len() > MAX_ATTACHMENT_BYTES { skipped.push(format!("{name} (over 500 MB)")); continue; }
+            let taken: Vec<String> = note.attachments.iter().map(|a| a.file.clone()).collect();
+            let file = library::stored_name(&name, &taken);
+            std::fs::copy(&src, dir.join(&file)).map_err(|e| format!("Couldn't copy {name}: {e}"))?;
+            let text = match std::fs::read(dir.join(&file)) {
+                Ok(b) if meta.len() <= 20 * 1024 * 1024 => library::attachment_text(&name, &b),
+                _ => String::new(),
+            };
+            note.attachments.push(Attachment { file, name, added: now_secs(), bytes: meta.len(), text });
+        }
+        library::save(&library_dir, &note).map_err(|e| e.to_string())?;
+        if !skipped.is_empty() && note.attachments.is_empty() { return Err(format!("Couldn't add {}.", skipped.join(", "))); }
+        Ok(note)
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn note_remove_file(state: State<AppState>, id: String, file: String) -> Result<Note, String> {
+    let mut note = load_note(&state, &id)?;
+    let Some(i) = note.attachments.iter().position(|a| a.file == file) else { return Ok(note) };
+    note.attachments.remove(i);
+    if !file.contains(['/', '\\']) && !file.starts_with('.') { let _ = std::fs::remove_file(state.attachments_dir(&id).join(&file)); }
+    library::save(&state.library_dir(), &note).map_err(|e| e.to_string())?;
+    Ok(note)
+}
+
+/// Opens an added file in the app the computer uses for it.
+#[tauri::command]
+fn note_open_file(app: AppHandle, state: State<AppState>, id: String, file: String) -> Result<(), String> {
+    let note = load_note(&state, &id)?;
+    let a = note.attachments.iter().find(|a| a.file == file).ok_or("That file is gone.")?;
+    let path = state.attachments_dir(&id).join(&a.file);
+    if !path.exists() { return Err("That file is gone from Maatalu's folder.".into()); }
+    use tauri_plugin_opener::OpenerExt;
+    app.opener().open_path(path.to_string_lossy().to_string(), None::<&str>).map_err(|e| e.to_string())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Update {
+    version: String,
+    /// The release page, with what's new.
+    page: String,
+    /// The file for this computer, when the release has one.
+    download: Option<String>,
+}
+
+/// Asks GitHub for the latest Maatalu release. Only the request itself is sent: no notes, settings or ids.
+#[tauri::command]
+async fn check_update() -> Result<Option<Update>, String> {
+    let current = env!("CARGO_PKG_VERSION");
+    let res = reqwest::Client::builder().timeout(std::time::Duration::from_secs(15)).build().map_err(|e| e.to_string())?
+        .get("https://api.github.com/repos/zabriskieone/maatalu/releases/latest")
+        .header("User-Agent", format!("Maatalu/{current}"))
+        .header("Accept", "application/vnd.github+json")
+        .send().await.map_err(|_| "Couldn't reach GitHub. Check your connection.".to_string())?;
+    // No published release yet.
+    if res.status() == reqwest::StatusCode::NOT_FOUND { return Ok(None); }
+    if !res.status().is_success() { return Err(format!("GitHub answered {}.", res.status())); }
+    let v: serde_json::Value = serde_json::from_slice(&res.bytes().await.map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let tag = v.get("tag_name").and_then(|t| t.as_str()).unwrap_or_default();
+    if v.get("draft").and_then(|d| d.as_bool()) == Some(true) || !maatalu_core::update::is_newer(tag, current) { return Ok(None); }
+    let assets: Vec<(String, String)> = v.get("assets").and_then(|a| a.as_array()).map(|a| a.iter().filter_map(|x| {
+        Some((x.get("name")?.as_str()?.to_string(), x.get("browser_download_url")?.as_str()?.to_string()))
+    }).collect()).unwrap_or_default();
+    let names: Vec<&str> = assets.iter().map(|(n, _)| n.as_str()).collect();
+    let pick = maatalu_core::update::pick_download(&names, std::env::consts::OS, std::env::consts::ARCH);
+    // Only links on GitHub are opened.
+    let page = v.get("html_url").and_then(|u| u.as_str()).filter(|u| u.starts_with("https://github.com/")).unwrap_or("https://github.com/zabriskieone/maatalu/releases/latest");
+    Ok(Some(Update {
+        version: tag.trim_start_matches(['v', 'V']).to_string(),
+        page: page.to_string(),
+        download: pick.map(|i| assets[i].1.clone()).filter(|u| u.starts_with("https://github.com/")),
+    }))
 }
 
 #[tauri::command]
@@ -560,7 +687,7 @@ fn import_files(app: AppHandle, state: State<AppState>, paths: Vec<String>, mode
                         let segments = library::parse_transcript(&file, &text);
                         if segments.is_empty() { return Err("There's no text in this file.".into()); }
                         let duration_ms = segments.iter().map(|s| s.end_ms).max().unwrap_or(0);
-                        Ok(Note { id: new_id(), title: stem, source: Source::ImportedText, created: now_secs(), duration_ms, model: String::new(), file_name: file.clone(), audio: String::new(), summary: None, segments })
+                        Ok(Note { id: new_id(), title: stem, source: Source::ImportedText, created: now_secs(), duration_ms, model: String::new(), file_name: file.clone(), audio: String::new(), summary: None, my_notes: String::new(), attachments: Vec::new(), segments })
                     }
                     Some(_) => {
                         let pcm = importer::load_audio(&path)?;
@@ -568,7 +695,7 @@ fn import_files(app: AppHandle, state: State<AppState>, paths: Vec<String>, mode
                         let heard = engine.transcribe_long(mf, &pcm, &language, &words, true, |d| send(d * 0.99, false, None, None))?;
                         if heard.segments.is_empty() { return Err("Didn't hear any speech in this file.".into()); }
                         let duration_ms = (pcm.len() as u64 * 1000) / importer::RATE as u64;
-                        Ok(Note { id: new_id(), title: stem, source: Source::ImportedAudio, created: now_secs(), duration_ms, model: model_id.clone(), file_name: file.clone(), audio: String::new(), summary: None, segments: heard.segments })
+                        Ok(Note { id: new_id(), title: stem, source: Source::ImportedAudio, created: now_secs(), duration_ms, model: model_id.clone(), file_name: file.clone(), audio: String::new(), summary: None, my_notes: String::new(), attachments: Vec::new(), segments: heard.segments })
                     }
                     None => Err("Maatalu can't import this kind of file.".into()),
                 }
@@ -742,7 +869,8 @@ pub fn run() {
             import_files, import_model, custom_models, delete_custom_model, write_text_file,
             start_meeting, pause_meeting, stop_meeting, meeting_levels, has_speaker_model,
             library_rename_speaker, recording_path, print_page, ai_status, set_api_key, test_ai,
-            summarize_note, clear_summary, ask_library
+            summarize_note, clear_summary, ask_library, note_set_notes, note_add_files, note_remove_file,
+            note_open_file, check_update
         ])
         .build(tauri::generate_context!())
         .expect("Maatalu failed to start")
@@ -841,7 +969,7 @@ mod engine_tests {
         ];
         let note = Note {
             id: "test".into(), title: "Launch sync".into(), source: Source::Meeting, created: 0, duration_ms: 260_000,
-            model: String::new(), file_name: String::new(), audio: String::new(), summary: None,
+            model: String::new(), file_name: String::new(), audio: String::new(), summary: None, my_notes: String::new(), attachments: Vec::new(),
             segments: lines.iter().map(|(t, who, text)| Segment { start_ms: *t, end_ms: t + 20_000, speaker: Some((*who).into()), text: (*text).into() }).collect(),
         };
         let engine = ai::Engine::Local { url: url.trim_end_matches('/').into(), model };
@@ -850,7 +978,7 @@ mod engine_tests {
         println!("steps {:?}\n{}", steps.lock().unwrap(), serde_json::to_string_pretty(&s).unwrap());
         assert!(!s.overview.is_empty());
         assert!(s.points.iter().chain(&s.decisions).chain(&s.actions).any(|i| i.text.to_lowercase().contains("march") || i.text.contains("Wednesday")), "missed the key facts");
-        let (answer, passages, cited) = tauri::async_runtime::block_on(ai::answer(&engine, std::slice::from_ref(&note), "When are we launching, and why then?")).expect("answer");
+        let (answer, passages, cited) = tauri::async_runtime::block_on(ai::answer(&engine, std::slice::from_ref(&note), "When are we launching, and why then?", ask::search(std::slice::from_ref(&note), "When are we launching, and why then?", 40))).expect("answer");
         println!("answer: {answer}\ncited {cited:?} of {}", passages.len());
         assert!(answer.contains("March"), "answer missed the date: {answer}");
         // Small local models often leave out the [n] marks; Ask then shows every passage it used.

@@ -31,9 +31,16 @@ Test builds for Mac (Apple silicon) and Windows. Working now:
 - **Summaries:** one click turns a note into an overview, key points, decisions and action items
   (with owners), each linked to the moment it came from. Long meetings are summarised in parts,
   then merged. Summaries are included when you export to Markdown.
+- **Your notes and files:** type your own notes on any meeting or note, and add files to it (an
+  agenda, slides, someone else's notes). Text, Markdown, CSV and subtitle files are read and used by
+  summaries and Ask; other files are kept with the note and open in their usual app.
 - **Ask:** ask a question of the whole Library or one note. Maatalu finds the best-matching
-  passages itself (offline), has the AI answer only from them, and shows the sources; click one
-  to jump to that moment. With no AI engine set up, Ask shows the matching moments.
+  passages itself (offline), by keywords and, on a Mac, by meaning (Apple's on-device sentence
+  embeddings, so "how much money is left" finds "the budget is down to 40k"). The AI answers only
+  from those passages and shows the sources; click one to jump to that moment. With no AI engine
+  set up, Ask shows the matching moments.
+- **Updates:** once a day Maatalu asks GitHub whether a newer version is out and offers the
+  download. Nothing else is sent; turn it off in Settings → About.
 - **AI engines** (Settings → Models and AI): Apple Intelligence on the Mac (macOS 26, nothing
   leaves the computer), a local model server such as Ollama or LM Studio (nothing leaves the
   computer), or Claude, OpenAI or Gemini with your own API key, kept in the Keychain or Windows
@@ -81,7 +88,7 @@ MAATALU_TEST_LLM_URL=http://localhost:11434/v1 MAATALU_TEST_LLM_MODEL=llama3.2 c
 
 | Folder | What's in it |
 |---|---|
-| `crates/maatalu-core` | The logic, tested without the interface: model catalogue and recommendations, shortcuts, paste rules, clean-up, settings, history, the Library and transcript formats, audio splitting, meetings (live pieces, echo removal, speaker labels), Library search (`ask.rs`) and the summary and Ask prompts (`assist.rs`) |
+| `crates/maatalu-core` | The logic, tested without the interface: model catalogue and recommendations, shortcuts, paste rules, clean-up, settings, history, the Library and transcript formats, audio splitting, meetings (live pieces, echo removal, speaker labels), Library search by keywords and meaning (`ask.rs`), version checks (`update.rs`) and the summary and Ask prompts (`assist.rs`) |
 | `src-tauri` | The app: microphone (`recorder.rs`), meetings (`meeting.rs`), speech engine and speaker labels (`speech.rs`), pasting (`paster.rs`), file import (`importer.rs`), AI engines and keys (`ai.rs`), menu-bar icon, model downloads, and the commands the interface calls |
 | `apple-ai` | A small Swift helper that lets Maatalu use Apple Intelligence on the Mac |
 | `src` | The interface (React) |

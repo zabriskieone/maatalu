@@ -57,10 +57,22 @@ pub fn parse_ts(s: &str) -> Option<u64> {
 /// The note as "[4:05] Speaker: words" lines. Notes without times (imported text) get no stamp.
 pub fn transcript_lines(note: &Note) -> Vec<String> {
     let timed = note.segments.iter().any(|s| s.end_ms > 0);
-    note.segments.iter().filter(|s| !s.text.trim().is_empty()).map(|s| {
+    let mut lines: Vec<String> = note.segments.iter().filter(|s| !s.text.trim().is_empty()).map(|s| {
         let who = s.speaker.as_deref().map(|w| format!("{w}: ")).unwrap_or_default();
         if timed { format!("[{}] {who}{}", fmt_ts(s.start_ms), s.text.trim()) } else { format!("{who}{}", s.text.trim()) }
-    }).collect()
+    }).collect();
+    // The person's own notes and the text of added files follow the transcript, labelled, so summaries use them.
+    let extra = |label: &str, text: &str, cap: usize, lines: &mut Vec<String>| {
+        let mut used = 0;
+        for l in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            if used + l.len() > cap { break; }
+            used += l.len();
+            lines.push(format!("({label}) {l}"));
+        }
+    };
+    extra("my note", &note.my_notes, 20_000, &mut lines);
+    for a in &note.attachments { extra(&format!("from {}", a.name), &a.text, 20_000, &mut lines); }
+    lines
 }
 
 /// Groups lines into pieces of at most `max_chars` (a single longer line becomes its own piece).
@@ -225,7 +237,11 @@ pub fn anchor_times(summary: &mut Summary, note: &Note) {
 /// A prompt to answer a question from numbered passages (numbered from 1, in the order given).
 pub fn ask_prompt(question: &str, passages: &[Passage], max_tokens: u32) -> Prompt {
     let body: Vec<String> = passages.iter().enumerate().map(|(i, p)| {
-        let when = if p.timed { format!(" at {}", fmt_ts(p.start_ms)) } else { String::new() };
+        let when = match (&p.label, p.timed) {
+            (Some(l), _) => format!(" ({l})"),
+            (None, true) => format!(" at {}", fmt_ts(p.start_ms)),
+            (None, false) => String::new(),
+        };
         format!("[{}] From \"{}\"{when}:\n{}", i + 1, p.note_title, p.text)
     }).collect();
     Prompt {
@@ -271,7 +287,7 @@ mod tests {
         let seg = |s: u64, who: &str, t: &str| Segment { start_ms: s, end_ms: s + 4000, speaker: Some(who.into()), text: t.into() };
         Note {
             id: "n1".into(), title: "Launch sync".into(), source: Source::Meeting, created: 0, duration_ms: 400_000,
-            model: "m".into(), file_name: String::new(), audio: String::new(), summary: None,
+            model: "m".into(), file_name: String::new(), audio: String::new(), summary: None, my_notes: String::new(), attachments: Vec::new(),
             segments: vec![seg(0, "You", "Let's ship on Friday."), seg(245_000, "Speaker 1", "I'll write the notes."), seg(3_725_000, "You", "Agreed.")],
         }
     }
@@ -340,5 +356,16 @@ mod tests {
     fn finds_citations() {
         assert_eq!(citations("Friday [2]. Notes by Sam [1][2], and [3, 4]. Not [a] or [] or [0]."), vec![2, 1, 3, 4]);
         assert!(citations("No sources.").is_empty());
+    }
+
+    #[test]
+    fn own_notes_and_files_follow_the_transcript() {
+        let mut n = note();
+        n.my_notes = "Check the launch checklist.".into();
+        n.attachments.push(crate::library::Attachment { file: "a.md".into(), name: "a.md".into(), added: 0, bytes: 1, text: "Owner: Sam".into() });
+        let lines = transcript_lines(&n);
+        assert_eq!(lines.len(), 5);
+        assert_eq!(lines[3], "(my note) Check the launch checklist.");
+        assert_eq!(lines[4], "(from a.md) Owner: Sam");
     }
 }

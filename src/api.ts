@@ -25,6 +25,7 @@ export interface Settings {
   meetingAudio: "both" | "micOnly" | "systemOnly";
   keepMeetingAudio: boolean;
   labelSpeakers: boolean;
+  checkUpdates: boolean;
 }
 export type Kind = "speech" | "speakers" | "helper" | "summary" | "cloud";
 export interface ModelView {
@@ -47,10 +48,12 @@ export type NoteSource = "dictation" | "importedAudio" | "importedText" | "meeti
 export interface Segment { startMs: number; endMs: number; speaker?: string; text: string }
 export interface Item { text: string; atMs?: number; owner?: string }
 export interface Summary { overview: string; points: Item[]; decisions: Item[]; actions: Item[]; engine: string; created: number }
-export interface Note { id: string; title: string; source: NoteSource; created: number; durationMs: number; model: string; fileName: string; audio: string; summary?: Summary; segments: Segment[] }
+export interface Note { id: string; title: string; source: NoteSource; created: number; durationMs: number; model: string; fileName: string; audio: string; summary?: Summary; myNotes?: string; attachments?: Attachment[]; segments: Segment[] }
+export interface Attachment { file: string; name: string; added: number; bytes: number; text?: string }
+export interface Update { version: string; page: string; download: string | null }
 export interface AiStatus { engine: string; ready: boolean; detail: string; cloud: boolean; hasKey: Record<string, boolean>; appleAvailable: boolean | null; claudeModels: [string, string][] }
-export interface Passage { noteId: string; noteTitle: string; created: number; startMs: number; endMs: number; timed: boolean; text: string; score: number }
-export interface Answer { question: string; answer: string | null; engine: string | null; passages: Passage[]; cited: number[]; problem: string | null }
+export interface Passage { noteId: string; noteTitle: string; created: number; startMs: number; endMs: number; timed: boolean; text: string; score: number; label?: string }
+export interface Answer { question: string; answer: string | null; engine: string | null; passages: Passage[]; cited: number[]; problem: string | null; byMeaning: boolean }
 export interface SummaryProgress { id: string; step: number; steps: number }
 export interface MeetingState { state: "recording" | "paused" | "finishing" | "saved" | "error"; message?: string; noteId?: string; mic: boolean; system: boolean; systemProblem?: string }
 export interface LiveSegment { track: "mic" | "system"; startMs: number; endMs: number; text: string }
@@ -97,6 +100,11 @@ export const api = {
   summarizeNote: (id: string) => invoke<Note>("summarize_note", { id }),
   clearSummary: (id: string) => invoke<void>("clear_summary", { id }),
   askLibrary: (question: string, noteId?: string | null) => invoke<Answer>("ask_library", { question, noteId: noteId ?? null }),
+  setNotes: (id: string, text: string) => invoke<Note>("note_set_notes", { id, text }),
+  addFiles: (id: string, paths: string[]) => invoke<Note>("note_add_files", { id, paths }),
+  removeFile: (id: string, file: string) => invoke<Note>("note_remove_file", { id, file }),
+  openFile: (id: string, file: string) => invoke<void>("note_open_file", { id, file }),
+  checkUpdate: () => invoke<Update | null>("check_update"),
 };
 
 export const onProgress = (f: (p: Progress) => void): Promise<UnlistenFn> => listen<Progress>("download-progress", (e) => f(e.payload));

@@ -63,6 +63,8 @@ pub struct Settings {
     pub keep_meeting_audio: bool,
     /// Tell the other speakers apart with a speaker-labelling model, when one is downloaded.
     pub label_speakers: bool,
+    /// Ask GitHub, at most once a day, whether a newer Maatalu is out. Sends nothing about the person or their notes.
+    pub check_updates: bool,
 }
 
 impl Default for Settings {
@@ -87,6 +89,7 @@ impl Default for Settings {
             meeting_audio: MeetingAudio::Both,
             keep_meeting_audio: false,
             label_speakers: true,
+            check_updates: true,
         }
     }
 }

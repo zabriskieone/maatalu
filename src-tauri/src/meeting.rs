@@ -372,7 +372,7 @@ pub fn start(app: AppHandle, engine: Arc<Engine>, opt: StartOptions) -> Result<M
         let title = if opt.title.trim().is_empty() { "Meeting".to_string() } else { opt.title.trim().to_string() };
         let note = Note {
             id: id.clone(), title, source: Source::Meeting, created: started_at, duration_ms, model: opt.model_id.clone(),
-            file_name: String::new(), audio, summary: None, segments,
+            file_name: String::new(), audio, summary: None, my_notes: String::new(), attachments: Vec::new(), segments,
         };
         match library::save(&opt.library_dir, &note) {
             Ok(()) => emit_state(&app, MeetingState { state: "saved".into(), note_id: Some(id), ..state }),

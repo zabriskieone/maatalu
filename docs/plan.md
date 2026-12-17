@@ -40,8 +40,14 @@ One app with two modes, for Mac and Windows, with everything on your computer:
 | A local model | Mac and Windows | Downloaded once in the model manager; runs with llama.cpp |
 | Claude, OpenAI, Gemini | Both | The user's own key, kept in the Mac Keychain or Windows Credential Manager. The transcript is sent only when the user picks this engine |
 
-Ask your meetings: full-text search (SQLite FTS5) plus local embeddings, so questions find meetings
-by meaning; answers cite the meeting and time.
+Ask your meetings: keyword search plus local embeddings, so questions find meetings by meaning;
+answers cite the meeting and time (or "Your notes" / the file name for added notes and files).
+
+**Built in 0.3.3:** keyword ranking is BM25 over passages in memory rather than SQLite FTS5: it ranks
+the same way, and a personal Library is small enough that an index file adds nothing. Meaning comes
+from Apple's NaturalLanguage sentence embeddings on the Mac (built into macOS, no download, no
+Apple Intelligence needed), cached per passage in `meaning.bin`. On Windows, and for languages Apple
+has no sentence model for, Ask uses keywords only.
 
 ## How it is built (recommended)
 

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { api, fmtTime, inApp, noteText, onImport, onSummary, type AiStatus, type ImportProgress, type Item, type Note, type NoteSource, type Settings, type Summary, type SummaryProgress } from "../api";
+import { api, fmtTime, inApp, noteText, onImport, onSummary, type AiStatus, type Attachment, type ImportProgress, type Item, type Note, type NoteSource, type Settings, type Summary, type SummaryProgress } from "../api";
 import { Icon } from "../icons";
 
 const KIND: Record<NoteSource, string> = { dictation: "Dictation", importedAudio: "Transcribed file", importedText: "Imported notes", meeting: "Meeting" };
@@ -15,12 +15,65 @@ function toSrt(n: Note) {
 function toMarkdown(n: Note) {
   const when = new Date(n.created * 1000).toLocaleString();
   const body = n.segments.map((s) => (s.endMs ? `**${fmtTime(s.startMs)}** ` : "") + (s.speaker ? `**${s.speaker}:** ` : "") + s.text).join("\n\n");
-  return `# ${n.title}\n\n_${KIND[n.source]} · ${when}${n.model ? ` · ${n.model}` : ""}_\n\n${n.summary ? summaryMarkdown(n.summary) : ""}${body}\n`;
+  const mine = n.myNotes?.trim() ? `## Your notes\n\n${n.myNotes.trim()}\n\n` : "";
+  const files = n.attachments?.length ? `## Files\n\n${n.attachments.map((a) => `- ${a.name}`).join("\n")}\n\n` : "";
+  return `# ${n.title}\n\n_${KIND[n.source]} · ${when}${n.model ? ` · ${n.model}` : ""}_\n\n${n.summary ? summaryMarkdown(n.summary) : ""}${mine}${files}${n.summary || mine || files ? "## Transcript\n\n" : ""}${body}\n`;
 }
 function summaryMarkdown(s: Summary) {
   const at = (i: Item) => (i.atMs != null ? ` (${fmtTime(i.atMs)})` : "");
   const list = (t: string, items: Item[]) => (items.length ? `### ${t}\n\n${items.map((i) => `- ${i.text}${i.owner ? ` — ${i.owner}` : ""}${at(i)}`).join("\n")}\n\n` : "");
   return `## Summary\n\n${s.overview}\n\n${list("Key points", s.points)}${list("Decisions", s.decisions)}${list("Action items", s.actions)}_Summary by ${s.engine}._\n\n## Transcript\n\n`;
+}
+
+const size = (b: number) => b < 1024 ? `${b} B` : b < 1048576 ? `${Math.round(b / 1024)} KB` : `${(b / 1048576).toFixed(1)} MB`;
+
+/** The person's own notes and the files they added to a note. Both feed summaries and Ask. */
+function NotesFiles({ note, changed, fail }: { note: Note; changed: (n: Note) => void; fail: (e: string) => void }) {
+  const [text, setText] = useState(note.myNotes ?? "");
+  const [editing, setEditing] = useState(false);
+  const [saved, setSaved] = useState<"idle" | "saving" | "saved">("idle");
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => { setText(note.myNotes ?? ""); setEditing(false); setSaved("idle"); }, [note.id]);
+  const persist = async (t: string) => {
+    if (t === (note.myNotes ?? "")) return;
+    setSaved("saving");
+    try { changed(await api.setNotes(note.id, t)); setSaved("saved"); } catch (e) { fail(String(e)); setSaved("idle"); }
+  };
+  const type = (t: string) => { setText(t); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => persist(t), 800); };
+  const add = async () => {
+    const picked = await open({ multiple: true, title: `Add files to "${note.title}"` });
+    const paths = Array.isArray(picked) ? picked : picked ? [picked] : [];
+    if (paths.length) try { changed(await api.addFiles(note.id, paths)); } catch (e) { fail(String(e)); }
+  };
+  const drop = async (a: Attachment) => {
+    if (!confirm(`Remove "${a.name}" from this note? Maatalu's copy is deleted; the original file is untouched.`)) return;
+    try { changed(await api.removeFile(note.id, a.file)); } catch (e) { fail(String(e)); }
+  };
+  const files = note.attachments ?? [];
+  const hasNotes = !!(note.myNotes ?? "").trim() || editing;
+  if (!hasNotes && !files.length) return (
+    <div className="nfempty">
+      <span><b><Icon name="pen" />Your notes and files</b><span>Add what you wrote down, an agenda or slides. Summaries and Ask use them too.</span></span>
+      <span className="nfbtns"><button className="btn" onClick={() => setEditing(true)} disabled={!inApp}><Icon name="pen" />Write notes</button>
+        <button className="btn" onClick={add} disabled={!inApp}><Icon name="clip" />Add files</button></span>
+    </div>);
+  return (
+    <section className="nf" aria-label="Your notes and files">
+      <div className="nfhead"><h3><Icon name="pen" />Your notes</h3>
+        <span className="nfstate" aria-live="polite">{saved === "saving" ? "Saving…" : saved === "saved" ? "Saved" : ""}</span></div>
+      <textarea className="nfnotes" value={text} placeholder="What you want to remember: decisions, follow-ups, context the recording missed." autoFocus={editing && !text}
+        onChange={(e) => type(e.target.value)} onBlur={() => { window.clearTimeout(timer.current); persist(text); }} rows={Math.min(14, Math.max(3, text.split("\n").length + 1))} />
+      <div className="nfhead" style={{ marginTop: 14 }}><h3><Icon name="clip" />Files</h3>
+        <button className="btn" onClick={add} disabled={!inApp}>Add files</button></div>
+      {files.length ? <ul className="nffiles">{files.map((a) => (
+        <li key={a.file}>
+          <button className="nffile" onClick={() => api.openFile(note.id, a.file).catch((e) => fail(String(e)))} title="Open">
+            <Icon name="file" /><span><b>{a.name}</b><span>{size(a.bytes)}{a.text ? " · searchable" : " · kept, not read"}</span></span>
+          </button>
+          <button className="iconbtn" onClick={() => drop(a)} aria-label={`Remove ${a.name}`}><Icon name="x" /></button>
+        </li>))}</ul>
+        : <p className="note" style={{ margin: "4px 0 0" }}>Text, Markdown, CSV and subtitle files are read for summaries and Ask. Others, like PDFs and slides, are kept with the note.</p>}
+    </section>);
 }
 
 function SummaryCard({ s, jump, again, remove, busy }: { s: Summary; jump: (ms: number) => void; again: () => void; remove: () => void; busy: boolean }) {
@@ -80,7 +133,7 @@ export default function Library({ settings, focus, askAbout, goSettings }: {
 
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
-    return all.filter((n) => !t || n.title.toLowerCase().includes(t) || n.segments.some((s) => s.text.toLowerCase().includes(t)));
+    return all.filter((n) => !t || n.title.toLowerCase().includes(t) || n.segments.some((s) => s.text.toLowerCase().includes(t)) || (n.myNotes ?? "").toLowerCase().includes(t) || (n.attachments ?? []).some((a) => a.name.toLowerCase().includes(t) || (a.text ?? "").toLowerCase().includes(t)));
   }, [all, q]);
   const note = all.find((n) => n.id === sel) ?? null;
   // A kept meeting recording, for playback.
@@ -211,6 +264,8 @@ export default function Library({ settings, focus, askAbout, goSettings }: {
                     : <button className="btn pri" onClick={summarize} disabled={!inApp || summ?.id === note.id}>{summ?.id === note.id ? "Working…" : "Summarize"}</button>}
                 </div>)}
             {summErr && <div className="banner" style={{ marginTop: 8 }}>{summErr}</div>}
+            <NotesFiles note={note} changed={(n) => setAll((x) => x.map((y) => (y.id === n.id ? n : y)))} fail={setProblem} />
+            {note.segments.length > 0 && (note.summary || note.myNotes || note.attachments?.length) ? <h3 className="trh">Transcript</h3> : null}
             {silentMeeting && <div className="emptynote">
               <b>Nothing was transcribed.</b>
               <p>The recording was silent, which usually means Maatalu wasn't allowed to use the microphone. Check System Settings → Privacy & Security → Microphone (and Screen & System Audio Recording for the meeting's audio), then record again.</p>

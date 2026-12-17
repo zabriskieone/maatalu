@@ -14,3 +14,4 @@ pub mod meeting;
 pub mod paste;
 pub mod settings;
 pub mod shortcut;
+pub mod update;

@@ -23,9 +23,9 @@ function AnswerText({ text, onCite }: { text: string; onCite: (n: number) => voi
 
 function Source({ p, n, open }: { p: Passage; n?: number; open: (id: string, at?: number) => void }) {
   return (
-    <button className="src" id={n ? `src-${n}` : undefined} onClick={() => open(p.noteId, p.timed ? p.startMs : undefined)}>
+    <button className="src" id={n ? `src-${n}` : undefined} onClick={() => open(p.noteId, p.timed && !p.label ? p.startMs : undefined)}>
       <span className="srchead">{n && <span className="cite">{n}</span>}<b>{p.noteTitle}</b>
-        <span>{new Date(p.created * 1000).toLocaleDateString()}{p.timed ? ` · ${fmtTime(p.startMs)}` : ""}</span></span>
+        <span>{new Date(p.created * 1000).toLocaleDateString()}{p.label ? ` · ${p.label}` : p.timed ? ` · ${fmtTime(p.startMs)}` : ""}</span></span>
       <span className="srctext">{p.text.length > 420 ? `${p.text.slice(0, 420)}…` : p.text}</span>
     </button>
   );
@@ -112,11 +112,11 @@ export default function Ask({ scope, setScope, openNote, goSettings }: {
                 <summary className="srch">Written from {a.passages.length} {a.passages.length === 1 ? "moment" : "moments"}</summary>
                 <div className="srcs">{a.passages.map((p, j) => <Source key={j} p={p} open={openNote} />)}</div>
               </details>}
-              <p className="note">Answered by {a.engine}. Check important details against the transcript.</p>
+              <p className="note">Answered by {a.engine}{a.byMeaning ? ", from moments matched by meaning and by words" : ""}. Check important details against the transcript.</p>
             </> : <>
               {a.problem && <p className="answer muted">{a.problem}</p>}
               {a.passages.length > 0 && <>
-                <h3 className="srch">Best matching moments</h3>
+                <h3 className="srch">Best matching moments{a.byMeaning ? " (by meaning and words)" : ""}</h3>
                 <div className="srcs">{a.passages.map((p, j) => <Source key={j} p={p} open={openNote} />)}</div>
               </>}
             </>}

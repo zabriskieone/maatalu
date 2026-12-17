@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { open, save } from "@tauri-apps/plugin-dialog";
+import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { api, fmtTime, inApp, noteText, onImport, onSummary, type AiStatus, type Attachment, type ImportProgress, type Item, type Note, type NoteSource, type Settings, type Summary, type SummaryProgress } from "../api";
 import { Icon } from "../icons";
 
@@ -46,7 +46,7 @@ function NotesFiles({ note, changed, fail }: { note: Note; changed: (n: Note) =>
     if (paths.length) try { changed(await api.addFiles(note.id, paths)); } catch (e) { fail(String(e)); }
   };
   const drop = async (a: Attachment) => {
-    if (!confirm(`Remove "${a.name}" from this note? Maatalu's copy is deleted; the original file is untouched.`)) return;
+    if (!(await ask(`Remove "${a.name}" from this note? Maatalu's copy is deleted; the original file is untouched.`, { title: "Remove file", kind: "warning", okLabel: "Remove" }))) return;
     try { changed(await api.removeFile(note.id, a.file)); } catch (e) { fail(String(e)); }
   };
   const files = note.attachments ?? [];
@@ -74,6 +74,21 @@ function NotesFiles({ note, changed, fail }: { note: Note; changed: (n: Note) =>
         </li>))}</ul>
         : <p className="note" style={{ margin: "4px 0 0" }}>Text, Markdown, CSV and subtitle files are read for summaries and Ask. Others, like PDFs and slides, are kept with the note.</p>}
     </section>);
+}
+
+/** A name typed in place: Enter or clicking away saves, Escape cancels. */
+function NameInput({ value, set, done, cancel, label, wide }: {
+  value: string; set: (v: string) => void; done: () => void; cancel: () => void; label: string; wide?: boolean;
+}) {
+  return <input className={wide ? "titlein" : "chip nameinput"} autoFocus value={value} placeholder="Name" aria-label={label}
+    size={Math.max(8, value.length + 1)} spellCheck={false}
+    onFocus={(e) => e.currentTarget.select()}
+    onChange={(e) => set(e.target.value)}
+    onKeyDown={(e) => {
+      if (e.key === "Enter") { e.preventDefault(); done(); }
+      else if (e.key === "Escape") { e.preventDefault(); cancel(); }
+    }}
+    onBlur={done} />;
 }
 
 function SummaryCard({ s, jump, again, remove, busy }: { s: Summary; jump: (ms: number) => void; again: () => void; remove: () => void; busy: boolean }) {
@@ -112,6 +127,11 @@ export default function Library({ settings, focus, askAbout, goSettings }: {
   const [summErr, setSummErr] = useState<string | null>(null);
   const [lit, setLit] = useState(-1);
   const pendingJump = useRef<number | null>(null);
+  // Renaming in place: a speaker everywhere (seg unset), or from one line (seg set); the note's title.
+  const [edit, setEdit] = useState<{ from: string; seg?: number } | null>(null);
+  const [draft, setDraft] = useState("");
+  const [titleDraft, setTitleDraft] = useState<string | null>(null);
+  const editing = useRef(false);
 
   const reload = () => inApp && api.libraryList().then((n) => { setAll(n); setSel((s) => s ?? n[0]?.id ?? null); });
   useEffect(() => { reload(); }, []);
@@ -136,6 +156,7 @@ export default function Library({ settings, focus, askAbout, goSettings }: {
     return all.filter((n) => !t || n.title.toLowerCase().includes(t) || n.segments.some((s) => s.text.toLowerCase().includes(t)) || (n.myNotes ?? "").toLowerCase().includes(t) || (n.attachments ?? []).some((a) => a.name.toLowerCase().includes(t) || (a.text ?? "").toLowerCase().includes(t)));
   }, [all, q]);
   const note = all.find((n) => n.id === sel) ?? null;
+  useEffect(() => { setEdit(null); setTitleDraft(null); editing.current = false; }, [sel]);
   // A kept meeting recording, for playback.
   useEffect(() => {
     setAudioSrc(null); setPlaying(-1);
@@ -175,10 +196,30 @@ export default function Library({ settings, focus, askAbout, goSettings }: {
     setPlaying(note.segments.findIndex((s) => ms >= s.startMs && ms < Math.max(s.endMs, s.startMs + 1)));
   };
   const speakers = note ? [...new Set(note.segments.map((s) => s.speaker).filter(Boolean))] as string[] : [];
-  const renameSpeaker = async (from: string) => {
-    if (!note) return;
-    const to = prompt(`Who is "${from}"? This renames them everywhere in this note.`, from === "Speaker ?" ? "" : from);
-    if (to && to.trim() && to.trim() !== from) { await api.renameSpeaker(note.id, from, to.trim()); reload(); }
+  const putNote = (n: Note) => setAll((x) => x.map((y) => (y.id === n.id ? n : y)));
+  const changeLocally = (id: string, f: (n: Note) => Note) => setAll((x) => x.map((y) => (y.id === id ? f(y) : y)));
+  const startRename = (from: string, seg?: number) => {
+    setTitleDraft(null); editing.current = true;
+    setEdit({ from, seg }); setDraft(from === "Speaker ?" ? "" : from);
+  };
+  const stopEditing = () => { editing.current = false; setEdit(null); };
+  // The transcript changes at once; the saved note (summary included) replaces it a moment later.
+  const renameEverywhere = async (from: string) => {
+    if (!editing.current) return;
+    stopEditing();
+    const to = draft.trim();
+    if (!note || !to || to === from) return;
+    const id = note.id;
+    changeLocally(id, (n) => ({ ...n, segments: n.segments.map((s) => (s.speaker === from ? { ...s, speaker: to } : s)) }));
+    try { putNote(await api.renameSpeaker(id, from, to)); } catch (e) { setProblem(String(e)); reload(); }
+  };
+  const giveLine = async (index: number, to: string) => {
+    stopEditing();
+    const name = to.trim();
+    if (!note || !name) return;
+    const id = note.id;
+    changeLocally(id, (n) => ({ ...n, segments: n.segments.map((s, i) => (i === index ? { ...s, speaker: name } : s)) }));
+    try { putNote(await api.setSpeaker(id, index, name)); } catch (e) { setProblem(String(e)); reload(); }
   };
 
   const doImport = async () => {
@@ -196,12 +237,18 @@ export default function Library({ settings, focus, askAbout, goSettings }: {
   };
   const copy = async (n: Note) => { await navigator.clipboard.writeText(noteText(n)); setCopied(true); setTimeout(() => setCopied(false), 1500); };
   const remove = async (n: Note) => {
-    if (!confirm(`Delete "${n.title}"? This can't be undone.`)) return;
+    if (!(await ask(`Delete "${n.title}"? This can't be undone.`, { title: "Delete note", kind: "warning", okLabel: "Delete" }))) return;
     await api.libraryDelete(n.id); setSel(null); reload();
   };
-  const rename = async (n: Note) => {
-    const t = prompt("Rename this note", n.title);
-    if (t && t.trim()) { await api.libraryRename(n.id, t); reload(); }
+  const rename = (n: Note) => { stopEditing(); editing.current = true; setTitleDraft(n.title); };
+  const saveTitle = async () => {
+    if (!editing.current || titleDraft === null || !note) return;
+    editing.current = false;
+    const t = titleDraft.trim(); setTitleDraft(null);
+    if (!t || t === note.title) return;
+    const id = note.id;
+    changeLocally(id, (n) => ({ ...n, title: t }));
+    try { await api.libraryRename(id, t); } catch (e) { setProblem(String(e)); reload(); }
   };
 
   const active = Object.values(imports).filter((p) => !p.finished || p.error);
@@ -233,7 +280,9 @@ export default function Library({ settings, focus, askAbout, goSettings }: {
           {note ? <>
             <div className="nvhead">
               <div style={{ minWidth: 0 }}>
-                <h2 title="Rename" onClick={() => rename(note)}>{note.title}</h2>
+                {titleDraft !== null
+                  ? <NameInput wide value={titleDraft} set={setTitleDraft} done={saveTitle} cancel={() => { editing.current = false; setTitleDraft(null); }} label="Note title" />
+                  : <h2 title="Click to rename" onClick={() => rename(note)}>{note.title}</h2>}
                 <p className="meta">{KIND[note.source]} · {new Date(note.created * 1000).toLocaleString()}{note.durationMs ? ` · ${fmtTime(note.durationMs)}` : ""}{note.model ? ` · ${note.model}` : ""}{note.fileName ? ` · ${note.fileName}` : ""}</p>
               </div>
               <div className="tools">
@@ -253,7 +302,11 @@ export default function Library({ settings, focus, askAbout, goSettings }: {
               </div>
             </div>
             {audioSrc && <audio ref={player} className="audio" controls src={audioSrc} onTimeUpdate={onTime} />}
-            {speakers.length > 0 && <div className="chips" aria-label="Speakers">{speakers.map((sp) => <button key={sp} className="chip" onClick={() => renameSpeaker(sp)} title="Rename everywhere in this note">{sp}</button>)}<span className="note" style={{ margin: 0 }}>Click a name to rename</span></div>}
+            {speakers.length > 0 && <div className="chips" aria-label="Speakers">
+              {speakers.map((sp) => edit?.from === sp && edit.seg === undefined
+                ? <NameInput key={sp} value={draft} set={setDraft} done={() => renameEverywhere(sp)} cancel={stopEditing} label={`New name for ${sp}`} />
+                : <button key={sp} className="chip spkchip" onClick={() => startRename(sp)} title="Rename everywhere in this note">{sp}<span aria-hidden="true" className="pen">✎</span></button>)}
+              <span className="note" style={{ margin: 0 }}>{edit ? "Enter to rename everywhere · Esc to cancel" : "Click a name to rename it everywhere"}</span></div>}
             {!silentMeeting && (note.summary
               ? <SummaryCard s={note.summary} jump={jump} again={summarize} remove={removeSummary} busy={summ?.id === note.id} />
               : <div className="sumcta">
@@ -274,7 +327,17 @@ export default function Library({ settings, focus, askAbout, goSettings }: {
               <div className={`seg ${i === playing || i === lit ? "playing" : ""}`} key={i} id={`seg-${i}`}>
                 <span className="ts">{s.endMs > 0 && note.source !== "dictation"
                   ? (audioSrc ? <button className="linkbtn" onClick={() => seek(i)} title="Play from here">{fmtTime(s.startMs)}</button> : fmtTime(s.startMs)) : ""}</span>
-                <p>{s.speaker && <span className="spk" role="button" tabIndex={0} onClick={() => renameSpeaker(s.speaker!)} onKeyDown={(e) => e.key === "Enter" && renameSpeaker(s.speaker!)}>{s.speaker}</span>}{s.text}</p>
+                <p>{s.speaker && (edit?.seg === i
+                  ? <span className="spkedit">
+                      <NameInput value={draft} set={setDraft} done={() => renameEverywhere(s.speaker!)} cancel={stopEditing} label={`New name for ${s.speaker}`} />
+                      <span className="spkopts">
+                        <button className="chip mini" onMouseDown={(e) => e.preventDefault()} onClick={() => renameEverywhere(s.speaker!)} title={`Every line by ${s.speaker}`}>Rename everywhere</button>
+                        {draft.trim() && draft.trim() !== s.speaker && <button className="chip mini" onMouseDown={(e) => e.preventDefault()} onClick={() => giveLine(i, draft)}>Just this line</button>}
+                        {speakers.filter((x) => x !== s.speaker).length > 0 && <span className="note" style={{ margin: 0 }}>or this line is</span>}
+                        {speakers.filter((x) => x !== s.speaker).map((x) => <button key={x} className="chip mini" onMouseDown={(e) => e.preventDefault()} onClick={() => giveLine(i, x)}>{x}</button>)}
+                      </span>
+                    </span>
+                  : <span className="spk" role="button" tabIndex={0} title="Rename, or move this line to someone else" onClick={() => startRename(s.speaker!, i)} onKeyDown={(e) => e.key === "Enter" && startRename(s.speaker!, i)}>{s.speaker}</span>)}{s.text}</p>
               </div>))}</div>
           </> : <p className="empty">Pick a note on the left to read it.</p>}
         </article>

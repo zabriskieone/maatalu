@@ -33,6 +33,38 @@ pub struct Summary {
     pub created: u64,
 }
 
+impl Summary {
+    /// Follows a speaker's new name: action owners always, and the summary's words too when the old
+    /// name was a generic label like "Speaker 2" (a name like "You" is left alone in the prose).
+    pub fn rename_person(&mut self, from: &str, to: &str) {
+        let generic = from.starts_with("Speaker ");
+        let swap = |t: &mut String| {
+            if generic && t.contains(from) { *t = replace_whole(t, from, to); }
+        };
+        swap(&mut self.overview);
+        for i in self.points.iter_mut().chain(self.decisions.iter_mut()).chain(self.actions.iter_mut()) {
+            swap(&mut i.text);
+            if i.owner.as_deref() == Some(from) { i.owner = Some(to.to_string()); }
+        }
+    }
+}
+
+/// Replaces `from` where it isn't part of a longer word or number ("Speaker 1" but not "Speaker 12").
+fn replace_whole(text: &str, from: &str, to: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = rest.find(from) {
+        let before = rest[..i].chars().last();
+        let after = rest[i + from.len()..].chars().next();
+        let edge = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
+        out.push_str(&rest[..i]);
+        out.push_str(if edge(before) && edge(after) { to } else { from });
+        rest = &rest[i + from.len()..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// "4:05" or "1:02:03".
 pub fn fmt_ts(ms: u64) -> String {
     let s = ms / 1000;
@@ -280,6 +312,26 @@ pub fn citations(answer: &str) -> Vec<usize> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn summary_follows_a_renamed_speaker() {
+        let item = |t: &str, o: Option<&str>| Item { text: t.into(), at_ms: None, owner: o.map(Into::into) };
+        let mut s = Summary {
+            overview: "Speaker 1 and Speaker 12 agreed; You took notes.".into(),
+            points: vec![item("Speaker 1 raised the budget.", None)],
+            decisions: vec![],
+            actions: vec![item("Send the deck", Some("Speaker 1")), item("Book the room", Some("You"))],
+            engine: "test".into(), created: 0,
+        };
+        s.rename_person("Speaker 1", "Priya");
+        assert_eq!(s.overview, "Priya and Speaker 12 agreed; You took notes.");
+        assert_eq!(s.points[0].text, "Priya raised the budget.");
+        assert_eq!(s.actions[0].owner.as_deref(), Some("Priya"));
+        s.rename_person("You", "Ganesh");
+        // "You" stays in the prose, but the action owner follows
+        assert_eq!(s.overview, "Priya and Speaker 12 agreed; You took notes.");
+        assert_eq!(s.actions[1].owner.as_deref(), Some("Ganesh"));
+    }
+
     use super::*;
     use crate::library::{Segment, Source};
 

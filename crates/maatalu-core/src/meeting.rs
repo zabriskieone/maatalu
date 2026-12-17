@@ -152,6 +152,14 @@ pub fn rename_speaker(segments: &mut [Segment], from: &str, to: &str) -> usize {
     n
 }
 
+/// Gives one passage to a different speaker: for the odd line the speaker model got wrong.
+pub fn set_speaker(segments: &mut [Segment], index: usize, to: &str) -> bool {
+    match segments.get_mut(index) {
+        Some(s) if s.speaker.as_deref() != Some(to) => { s.speaker = Some(to.to_string()); true }
+        _ => false,
+    }
+}
+
 /// Mixes the two sides into one track for saving, keeping them in step from the start.
 pub fn mix(a: &[f32], b: &[f32]) -> Vec<f32> {
     let n = a.len().max(b.len());
@@ -163,6 +171,21 @@ pub fn mix(a: &[f32], b: &[f32]) -> Vec<f32> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn one_passage_can_change_speaker() {
+        let mut segs = vec![
+            Segment { start_ms: 0, end_ms: 1, speaker: Some("Speaker 1".into()), text: "a".into() },
+            Segment { start_ms: 1, end_ms: 2, speaker: Some("Speaker 2".into()), text: "b".into() },
+        ];
+        assert!(set_speaker(&mut segs, 1, "Speaker 1"));
+        assert_eq!(segs[1].speaker.as_deref(), Some("Speaker 1"));
+        assert!(!set_speaker(&mut segs, 1, "Speaker 1"));
+        assert!(!set_speaker(&mut segs, 9, "Priya"));
+        // renaming to a name already in use merges the two
+        assert_eq!(rename_speaker(&mut segs, "Speaker 1", "Priya"), 2);
+        assert!(segs.iter().all(|s| s.speaker.as_deref() == Some("Priya")));
+    }
+
     use super::*;
 
     fn seg(a: u64, b: u64, text: &str) -> Segment {

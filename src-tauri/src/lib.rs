@@ -899,14 +899,29 @@ fn has_speaker_model(state: State<AppState>) -> bool {
     state.speaker_model().is_some()
 }
 
+/// Renames a speaker everywhere in a note, summary included, and hands back the note.
 #[tauri::command]
-fn library_rename_speaker(state: State<AppState>, id: String, from: String, to: String) -> Result<(), String> {
-    let to = to.trim();
+fn library_rename_speaker(state: State<AppState>, id: String, from: String, to: String) -> Result<Note, String> {
+    let to: String = to.trim().chars().take(60).collect();
     if to.is_empty() { return Err("Type a name.".into()); }
     let dir = state.library_dir();
     let mut note = library::list(&dir).into_iter().find(|n| n.id == id).ok_or("That note is gone.")?;
-    maatalu_core::meeting::rename_speaker(&mut note.segments, &from, to);
-    library::save(&dir, &note).map_err(|e| e.to_string())
+    maatalu_core::meeting::rename_speaker(&mut note.segments, &from, &to);
+    if let Some(s) = note.summary.as_mut() { s.rename_person(&from, &to); }
+    library::save(&dir, &note).map_err(|e| e.to_string())?;
+    Ok(note)
+}
+
+/// Gives one passage to a different speaker, and hands back the note.
+#[tauri::command]
+fn library_set_speaker(state: State<AppState>, id: String, index: usize, speaker: String) -> Result<Note, String> {
+    let speaker: String = speaker.trim().chars().take(60).collect();
+    if speaker.is_empty() { return Err("Type a name.".into()); }
+    let dir = state.library_dir();
+    let mut note = library::list(&dir).into_iter().find(|n| n.id == id).ok_or("That note is gone.")?;
+    maatalu_core::meeting::set_speaker(&mut note.segments, index, &speaker);
+    library::save(&dir, &note).map_err(|e| e.to_string())?;
+    Ok(note)
 }
 
 /// Where a note's kept recording is, for playback.
@@ -980,7 +995,7 @@ pub fn run() {
             delete_model, download_model, recent_dictations, clean_text, speech_model_count,
             toggle_dictation, mic_level, preload_model, library_list, library_delete, library_rename,
             import_files, import_model, custom_models, delete_custom_model, write_text_file,
-            start_meeting, pause_meeting, stop_meeting, meeting_levels, has_speaker_model,
+            start_meeting, pause_meeting, stop_meeting, meeting_levels, has_speaker_model, library_set_speaker,
             library_rename_speaker, recording_path, print_page, ai_status, set_api_key, test_ai,
             summarize_note, clear_summary, ask_library, note_set_notes, note_add_files, note_remove_file,
             note_open_file, check_update

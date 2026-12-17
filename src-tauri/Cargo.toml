@@ -43,6 +43,8 @@ cpal = { package = "handy-cpal", version = "=0.18.2" }
 # Apple Silicon Macs run models on the GPU through Metal; everything else uses the CPU for now.
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
 transcribe-cpp = { version = "0.6.0", default-features = false, features = ["metal"] }
+# To leave without running C++ clean-up when a model is still busy at quit (see lib.rs).
+libc = "0.2"
 
 [target.'cfg(not(all(target_os = "macos", target_arch = "aarch64")))'.dependencies]
 transcribe-cpp = { version = "0.6.0", default-features = false }

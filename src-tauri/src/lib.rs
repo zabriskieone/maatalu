@@ -744,8 +744,23 @@ pub fn run() {
             library_rename_speaker, recording_path, print_page, ai_status, set_api_key, test_ai,
             summarize_note, clear_summary, ask_library
         ])
-        .run(tauri::generate_context!())
-        .expect("Maatalu failed to start");
+        .build(tauri::generate_context!())
+        .expect("Maatalu failed to start")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                // Release the speech models before the process ends. On Apple-silicon Macs the
+                // models live on the GPU, and the GPU library checks at exit that every buffer
+                // was released; one still loaded made every quit end in a crash report.
+                let freed = app.try_state::<AppState>().map(|s| s.engine.try_unload()).unwrap_or(true);
+                #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+                if !freed {
+                    // A transcription or speaker labelling is still running: skip the C++ clean-up rather than wait
+                    // for it or crash. Notes and recordings are already written by this point.
+                    unsafe { libc::_exit(0) }
+                }
+                let _ = freed;
+            }
+        });
 }
 
 /// End-to-end checks of the speech engine on real files. They need a model and a recording, so

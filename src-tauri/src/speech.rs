@@ -29,6 +29,17 @@ const KEEP: usize = 2;
 pub struct Engine {
     /// Most recently used last.
     loaded: Mutex<Vec<Loaded>>,
+    /// Speaker-labelling runs in progress; each loads its own model outside `loaded`.
+    labelling: std::sync::atomic::AtomicUsize,
+}
+
+/// Counts a speaker-labelling run for as long as it lives.
+struct Running<'a>(&'a std::sync::atomic::AtomicUsize);
+impl<'a> Running<'a> {
+    fn start(n: &'a std::sync::atomic::AtomicUsize) -> Self { n.fetch_add(1, std::sync::atomic::Ordering::SeqCst); Running(n) }
+}
+impl Drop for Running<'_> {
+    fn drop(&mut self) { self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst); }
 }
 
 impl Engine {
@@ -66,6 +77,7 @@ impl Engine {
     /// piece, so later pieces are matched to earlier ones by turn order, which is good enough
     /// for meetings with a few people.
     pub fn speakers(&self, path: &Path, pcm: &[f32]) -> Result<Vec<maatalu_core::meeting::Turn>, String> {
+        let _running = Running::start(&self.labelling);
         let model = Model::load(path).map_err(|e| format!("Couldn't load the speaker model: {e}"))?;
         let mut session = model.diarize_session().map_err(|e| format!("This isn't a speaker-labelling model: {e}"))?;
         let mut turns = Vec::new();
@@ -85,6 +97,17 @@ impl Engine {
     /// Frees the model's memory.
     pub fn unload(&self) {
         self.loaded.lock().unwrap().clear();
+    }
+
+    /// Frees the models if nothing is using them right now; false while a transcription or
+    /// speaker labelling is running.
+    pub fn try_unload(&self) -> bool {
+        if self.labelling.load(std::sync::atomic::Ordering::SeqCst) > 0 { return false; }
+        match self.loaded.try_lock() {
+            Ok(mut slots) => { slots.clear(); true }
+            Err(std::sync::TryLockError::Poisoned(p)) => { p.into_inner().clear(); true }
+            Err(std::sync::TryLockError::WouldBlock) => false,
+        }
     }
 
     /// Transcribes 16 kHz mono audio of any length. `language` is a code such as "en", or

@@ -54,7 +54,11 @@ pub struct Settings {
     pub local_url: String,
     pub open_at_login: bool,
     pub show_in_menu_bar: bool,
-    pub show_in_dock: bool,
+    /// Keep Maatalu's icon in the Dock. Off, it appears there only while the Maatalu window is open.
+    /// (Replaces 0.3's `showInDock`, which never took effect, so nobody had chosen it.)
+    pub dock_icon: bool,
+    /// The small floating pill that shows Maatalu is listening or writing.
+    pub listening_pill: bool,
     pub sounds: bool,
     pub theme: Theme,
     pub keep_history_days: u32,
@@ -82,7 +86,8 @@ impl Default for Settings {
             local_url: "http://localhost:11434/v1".into(),
             open_at_login: true,
             show_in_menu_bar: true,
-            show_in_dock: false,
+            dock_icon: true,
+            listening_pill: true,
             sounds: true,
             theme: Theme::Automatic,
             keep_history_days: 90,

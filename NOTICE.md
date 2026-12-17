@@ -12,6 +12,7 @@ Maatalu includes these open-source libraries and data, under their own licences.
 | [Symphonia](https://github.com/pdeljanov/Symphonia), [Rubato](https://github.com/HEnquist/rubato) | Reading audio and video files for Import, and changing their sample rate | MPL-2.0; MIT or Apache-2.0 |
 | [keyring](https://github.com/hwchen/keyring-rs) | Keeping cloud AI keys in the macOS Keychain or Windows Credential Manager | MIT or Apache-2.0 |
 | [reqwest](https://github.com/seanmonstar/reqwest) | Model downloads and requests to the AI engine you choose | MIT or Apache-2.0 |
+| [tauri-plugin-autostart](https://github.com/tauri-apps/plugins-workspace/tree/v2/plugins/autostart), [tauri-plugin-single-instance](https://github.com/tauri-apps/plugins-workspace/tree/v2/plugins/single-instance) | Opening at login, and keeping to one running copy | MIT or Apache-2.0 |
 
 Each speech and language model keeps its own licence, shown on the Models screen and in
 `crates/maatalu-core/data/models.json`. Models are downloaded from Hugging Face when you choose them;

@@ -8,6 +8,8 @@ import Meeting from "./screens/Meeting";
 import Models from "./screens/Models";
 import SettingsScreen from "./screens/Settings";
 import Ask from "./screens/Ask";
+import WhatsNew from "./WhatsNew";
+import { RELEASES, cmpVersion } from "./whatsnew";
 
 const NAV = [
   ["dictate", "Dictate"], ["library", "Library"], ["meeting", "Meeting"], ["ask", "Ask"],
@@ -27,11 +29,26 @@ export default function App() {
   const askAbout = (id: string | null) => { setAskScope(id); setRoute("ask"); };
   const [settingsStart, setSettingsStart] = useState<string | undefined>();
   const goAi = () => { setSettingsStart("models"); setRoute("settings"); };
+  // What's new: once after an update (not on a fresh install), and any time from Settings → About.
+  const [news, setNews] = useState<{ since: string | null; history: boolean } | null>(null);
+  const SEEN = "maatalu.seenVersion";
+  const go = (where: string) => {
+    setNews(null);
+    if (where.startsWith("settings:")) { setSettingsStart(where.slice(9)); setRoute("settings"); } else { setSettingsStart(undefined); setRoute(where as Route); }
+  };
 
   useEffect(() => {
     if (!inApp) return;
     api.getSettings().then(setSettings).catch((e) => setError(String(e)));
-    api.systemInfo().then(setInfo).catch(() => {});
+    api.systemInfo().then((i) => {
+      setInfo(i);
+      let seen: string | null = null;
+      try { seen = localStorage.getItem(SEEN); localStorage.setItem(SEEN, i.version); } catch { /* private storage off */ }
+      const known = RELEASES.some((r) => r.version === i.version);
+      // Earlier versions didn't record what was seen; an existing install is treated as coming from 0.3.3.
+      const since = seen ?? (i.firstRun ? null : "0.3.3");
+      if (known && since && cmpVersion(i.version, since) > 0) setNews({ since, history: false });
+    }).catch(() => {});
     const un = onNavigate((r) => setRoute(r as Route));
     return () => { un.then((f) => f()); };
   }, []);
@@ -95,7 +112,8 @@ export default function App() {
         {route === "meeting" && <Meeting settings={settings} save={save} openNote={openNote} />}
         {route === "ask" && <Ask scope={askScope} setScope={setAskScope} openNote={openNote} goSettings={goAi} />}
         {route === "models" && <Models info={info} settings={settings} save={save} />}
-        {route === "settings" && <SettingsScreen settings={settings} save={save} info={info} start={settingsStart} />}
+        {route === "settings" && <SettingsScreen settings={settings} save={save} info={info} start={settingsStart} showHistory={() => setNews({ since: null, history: true })} />}
+        {news && info && <WhatsNew version={info.version} since={news.since} history={news.history} go={go} close={() => setNews(null)} />}
       </main>
     </div>
   );

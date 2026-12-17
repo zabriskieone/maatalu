@@ -18,7 +18,8 @@ export interface Settings {
   localUrl: string;
   openAtLogin: boolean;
   showInMenuBar: boolean;
-  showInDock: boolean;
+  dockIcon: boolean;
+  listeningPill: boolean;
   sounds: boolean;
   theme: "light" | "dark" | "automatic";
   keepHistoryDays: number;
@@ -36,7 +37,7 @@ export interface ModelView {
   installed: boolean; runsHere: boolean;
 }
 export interface SystemInfo {
-  platform: "mac" | "windows"; memoryGb: number; appleSilicon: boolean; version: string;
+  platform: "mac" | "windows"; memoryGb: number; appleSilicon: boolean; version: string; firstRun?: boolean;
   recommendation: { dictation: string; meetings: string; summaries: string };
 }
 export interface Check { ok: boolean; problem: string | null; note: string | null }

@@ -1,7 +1,15 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What Maatalu's main window may do.",
-  "windows": ["main"],
-  "permissions": ["core:default", "opener:default", "global-shortcut:default", "dialog:default"]
+  "description": "What Maatalu's windows may do: the main window and the listening pill.",
+  "windows": [
+    "main",
+    "pill"
+  ],
+  "permissions": [
+    "core:default",
+    "opener:default",
+    "global-shortcut:default",
+    "dialog:default"
+  ]
 }

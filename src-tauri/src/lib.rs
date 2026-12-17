@@ -40,6 +40,8 @@ struct AppState {
     /// True while a dictation is being transcribed and pasted.
     busy: Arc<AtomicBool>,
     meeting: Mutex<Option<meeting::Meeting>>,
+    /// No settings file existed when Maatalu started: a fresh install, so there's no "What's new" to show.
+    first_run: bool,
 }
 
 impl AppState {
@@ -116,6 +118,7 @@ struct SystemInfo {
     apple_silicon: bool,
     version: String,
     recommendation: Recommendation,
+    first_run: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -151,7 +154,103 @@ impl DictationEvent {
 
 fn announce(app: &AppHandle, e: DictationEvent) {
     set_tray_state(app, e.state);
+    pill_state(app, e.state);
     let _ = app.emit("dictation", e);
+}
+
+// MARK: presence (login item, Dock, menu bar), sounds and the listening pill
+
+/// Shows the main window, giving Maatalu its Dock icon while the window is open.
+fn show_main(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
+    if let Some(w) = app.get_webview_window("main") { let _ = w.unminimize(); let _ = w.show(); let _ = w.set_focus(); }
+}
+
+/// With the Dock switch off, the Dock icon shows only while the main window is open.
+fn update_dock(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    {
+        let keep = app.state::<AppState>().settings.lock().unwrap().dock_icon;
+        let open = app.get_webview_window("main").and_then(|w| w.is_visible().ok()).unwrap_or(false);
+        let _ = app.set_activation_policy(if keep || open { tauri::ActivationPolicy::Regular } else { tauri::ActivationPolicy::Accessory });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+}
+
+/// Applies Open at login, the menu-bar icon and the Dock icon from settings.
+fn apply_presence(app: &AppHandle) {
+    let s = app.state::<AppState>().settings.lock().unwrap().clone();
+    {
+        use tauri_plugin_autostart::ManagerExt;
+        // A copy still on the disk image would vanish once it's ejected, so it is never made a login item.
+        let on_image = std::env::current_exe().map(|p| p.starts_with("/Volumes/")).unwrap_or(false);
+        let want = s.open_at_login && !on_image;
+        let al = app.autolaunch();
+        if al.is_enabled().unwrap_or(!want) != want {
+            if let Err(e) = if want { al.enable() } else { al.disable() } { eprintln!("Couldn't change Open at login: {e}"); }
+        }
+    }
+    if let Some(t) = app.tray_by_id("main") { let _ = t.set_visible(s.show_in_menu_bar); }
+    update_dock(app);
+}
+
+/// A short system sound when listening starts and stops, if Sounds is on. Mac only for now.
+fn chime(app: &AppHandle, name: &'static str) {
+    if !app.state::<AppState>().settings.lock().unwrap().sounds { return; }
+    #[cfg(target_os = "macos")]
+    std::thread::spawn(move || {
+        let _ = std::process::Command::new("/usr/bin/afplay").args(["-v", "0.35", &format!("/System/Library/Sounds/{name}.aiff")]).status();
+    });
+    #[cfg(not(target_os = "macos"))]
+    let _ = name;
+}
+
+/// Counts pill updates, so a delayed hide doesn't hide a newer dictation's pill.
+static PILL_TURN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The listening pill: a small window that floats above other apps without ever taking focus, so the
+/// text still goes to the app you were typing in.
+fn build_pill(app: &AppHandle) -> tauri::Result<()> {
+    tauri::WebviewWindowBuilder::new(app, "pill", tauri::WebviewUrl::App("index.html?pill".into()))
+        .title("Maatalu").inner_size(PILL_W, PILL_H).resizable(false).decorations(false).transparent(true)
+        .shadow(false).always_on_top(true).visible_on_all_workspaces(true).skip_taskbar(true)
+        .focusable(false).focused(false).visible(false).build()?;
+    Ok(())
+}
+const PILL_W: f64 = 248.0;
+const PILL_H: f64 = 64.0;
+
+fn place_pill(app: &AppHandle, w: &tauri::WebviewWindow) {
+    // Bottom centre of the screen the pointer is on, above the Dock.
+    let monitor = app.cursor_position().ok().and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten())
+        .or_else(|| app.primary_monitor().ok().flatten());
+    if let Some(m) = monitor {
+        let scale = m.scale_factor();
+        let area = m.work_area();
+        let (x, y) = (area.position.x as f64 / scale, area.position.y as f64 / scale);
+        let (ww, hh) = (area.size.width as f64 / scale, area.size.height as f64 / scale);
+        let _ = w.set_position(tauri::LogicalPosition::new(x + (ww - PILL_W) / 2.0, y + hh - PILL_H - 28.0));
+    }
+}
+
+fn pill_state(app: &AppHandle, state: &str) {
+    let Some(w) = app.get_webview_window("pill") else { return };
+    let turn = PILL_TURN.fetch_add(1, Ordering::SeqCst) + 1;
+    if !app.state::<AppState>().settings.lock().unwrap().listening_pill { let _ = w.hide(); return; }
+    match state {
+        "listening" => { place_pill(app, &w); let _ = w.show(); }
+        "transcribing" => { let _ = w.show(); }
+        _ => {
+            // Leave the result up for a moment, then go.
+            let w = w.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(1800));
+                if PILL_TURN.load(Ordering::SeqCst) == turn { let _ = w.hide(); }
+            });
+        }
+    }
 }
 
 // MARK: dictation
@@ -161,6 +260,7 @@ fn begin_dictation(app: &AppHandle) {
     let state = app.state::<AppState>();
     if state.busy.load(Ordering::SeqCst) || state.recording.lock().unwrap().is_some() { return; }
     let front = paster::front_app();
+    chime(app, "Tink");
     match state.mic.start() {
         Ok(_) => {
             *state.recording.lock().unwrap() = Some(Recording { started: Instant::now(), app: front.clone() });
@@ -178,6 +278,7 @@ fn end_dictation(app: &AppHandle) {
         Ok(p) => p,
         Err(e) => return announce(app, DictationEvent::error(e)),
     };
+    chime(app, "Pop");
     let duration_ms = rec.started.elapsed().as_millis() as u64;
     if maatalu_core::audio::is_silent(&pcm) && pcm.len() > 16_000 / 2 {
         return announce(app, DictationEvent::error(recorder::SILENT.into()));
@@ -262,14 +363,12 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let menu = Menu::with_items(app, &[&open, &dictate, &meet, &PredefinedMenuItem::separator(app)?, &quit])?;
     let mut builder = TrayIconBuilder::with_id("main").tooltip("Maatalu").menu(&menu).show_menu_on_left_click(true)
         .on_menu_event(|app, e| match e.id.as_ref() {
-            "open" => if let Some(w) = app.get_webview_window("main") { let _ = w.show(); let _ = w.set_focus(); },
+            "open" => show_main(app),
             "dictate" => {
                 let recording = app.state::<AppState>().recording.lock().unwrap().is_some();
                 if recording { end_dictation(app) } else { begin_dictation(app) }
             }
-            "meeting" => if let Some(w) = app.get_webview_window("main") {
-                let _ = w.show(); let _ = w.set_focus(); let _ = app.emit("navigate", "meeting");
-            },
+            "meeting" => { show_main(app); let _ = app.emit("navigate", "meeting"); },
             "quit" => app.exit(0),
             _ => {}
         });
@@ -289,6 +388,7 @@ fn system_info(state: State<AppState>) -> SystemInfo {
         apple_silicon: hw.apple_silicon,
         version: env!("CARGO_PKG_VERSION").to_string(),
         recommendation: state.catalog.recommend(hw),
+        first_run: state.first_run,
     }
 }
 
@@ -304,6 +404,7 @@ fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> 
     let new = settings.shortcut.clone();
     *state.settings.lock().unwrap() = settings;
     if old != new { register_shortcut(&app, Some(&old), &new)?; }
+    apply_presence(&app);
     Ok(())
 }
 
@@ -844,24 +945,31 @@ pub fn run() {
     tauri::Builder::default()
         // One Maatalu at a time, even across copies (one in Applications, one still on the disk image):
         // opening it again brings the running one forward instead of starting a second.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(w) = app.get_webview_window("main") { let _ = w.unminimize(); let _ = w.show(); let _ = w.set_focus(); }
-        }))
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        // Open at login starts Maatalu quietly in the menu bar (--hidden), not with its window open.
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
             let data_dir = app.path().app_data_dir().expect("an app data folder");
+            // Earlier versions may not have written settings, so any of Maatalu's files means it has been used before.
+            let first_run = std::fs::read_dir(&data_dir).map(|mut d| d.next().is_none()).unwrap_or(true);
             let settings = Settings::load(&data_dir.join("settings.json"));
+            if first_run { let _ = settings.save(&data_dir.join("settings.json")); }
             let shortcut = settings.shortcut.clone();
             let days = settings.keep_history_days;
             app.manage(AppState {
                 catalog: Catalog::bundled(), settings: Mutex::new(settings), data_dir: data_dir.clone(),
                 mic: recorder::Mic::spawn(), engine: Arc::new(speech::Engine::default()),
                 recording: Mutex::new(None), busy: Arc::new(AtomicBool::new(false)), meeting: Mutex::new(None),
+                first_run,
             });
             let _ = history::prune(&data_dir.join("history.jsonl"), days, now_secs());
             if let Err(e) = build_tray(app) { eprintln!("Couldn't add the menu-bar icon: {e}"); }
+            if let Err(e) = build_pill(app.handle()) { eprintln!("Couldn't make the listening pill: {e}"); }
+            apply_presence(app.handle());
+            if !std::env::args().any(|a| a == "--hidden") { show_main(app.handle()); }
             if let Err(e) = register_shortcut(app.handle(), None, &shortcut) {
                 eprintln!("{e}");
             }
@@ -880,6 +988,18 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("Maatalu failed to start")
         .run(|app, event| {
+            // Closing the window keeps Maatalu running in the menu bar, so the dictation shortcut still works.
+            // Quit from the menu-bar icon or with ⌘Q.
+            if let tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. } = &event {
+                if label == "main" {
+                    api.prevent_close();
+                    if let Some(w) = app.get_webview_window("main") { let _ = w.hide(); }
+                    update_dock(app);
+                }
+            }
+            // Clicking the Dock icon (or opening Maatalu again) brings the window back.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = &event { show_main(app); }
             if let tauri::RunEvent::Exit = event {
                 // Release the speech models before the process ends. On Apple-silicon Macs the
                 // models live on the GPU, and the GPU library checks at exit that every buffer

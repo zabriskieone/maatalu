@@ -71,8 +71,9 @@ function AiGroup({ settings, set, info }: { settings: Settings; set: (p: Partial
 
 const PASTE: [PasteMethod, string][] = [["pasteRestore", "Paste, then restore my clipboard"], ["type", "Type the words out"], ["copyOnly", "Copy only"]];
 
-export default function SettingsScreen({ settings, save, info, start }: { settings: Settings | null; save: (s: Settings) => void; info: SystemInfo | null; start?: string }) {
+export default function SettingsScreen({ settings, save, info, start, showHistory }: { settings: Settings | null; save: (s: Settings) => void; info: SystemInfo | null; start?: string; showHistory: () => void }) {
   const [sec, setSec] = useState<Section>((SECTIONS.find((s) => s[0] === start)?.[0] as Section) ?? "general");
+  useEffect(() => { const s = SECTIONS.find((x) => x[0] === start)?.[0] as Section | undefined; if (s) setSec(s); }, [start]);
   const [listening, setListening] = useState(false);
   const [upd, setUpd] = useState<ReactNode | null>(null);
   const checkNow = async () => {
@@ -111,9 +112,9 @@ export default function SettingsScreen({ settings, save, info, start }: { settin
   const pane: Record<Section, ReactNode> = {
     general: <>
       <Group t="Start up">
-        <Row t="Open Maatalu when I log in"><Switch label="Open at login" on={settings.openAtLogin} set={(v) => set({ openAtLogin: v })} /></Row>
+        <Row t="Open Maatalu when I log in" d="It starts quietly in the menu bar, ready for your shortcut."><Switch label="Open at login" on={settings.openAtLogin} set={(v) => set({ openAtLogin: v })} /></Row>
         <Row t={info?.platform === "windows" ? "Show in the system tray" : "Show in the menu bar"} d="The red waveform sits next to the clock."><Switch label="Show icon" on={settings.showInMenuBar} set={(v) => set({ showInMenuBar: v })} /></Row>
-        {info?.platform !== "windows" && <Row t="Show in the Dock" d="Off keeps Maatalu in the menu bar only."><Switch label="Show in Dock" on={settings.showInDock} set={(v) => set({ showInDock: v })} /></Row>}
+        {info?.platform !== "windows" && <Row t="Keep Maatalu in the Dock" d="Off, its icon appears in the Dock only while this window is open."><Switch label="Keep in Dock" on={settings.dockIcon} set={(v) => set({ dockIcon: v })} /></Row>}
       </Group>
       <Group t="Language">
         <Row t="Language I speak" d="Auto-detect works with Parakeet V3 and Whisper.">
@@ -121,7 +122,7 @@ export default function SettingsScreen({ settings, save, info, start }: { settin
             {[["auto", "Detect automatically"], ["en", "English"], ["ta", "Tamil"], ["te", "Telugu"], ["hi", "Hindi"], ["es", "Spanish"], ["fr", "French"], ["de", "German"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select></Row>
       </Group>
-      <p className="note">Open at login, the Dock and menu-bar switches and sounds arrive in the next build; everything else here takes effect straight away.</p>
+      <p className="note">Closing the window keeps Maatalu running in the menu bar so your shortcut still works. Quit from the menu-bar icon or with ⌘Q.</p>
     </>,
     dictation: <>
       <Group t="Shortcut">
@@ -147,6 +148,7 @@ export default function SettingsScreen({ settings, save, info, start }: { settin
         <Row t="Remove filler words" d="“um”, “uh”, “erm”."><Switch label="Remove fillers" on={settings.cleanup.removeFillers} set={(v) => set({ cleanup: { ...settings.cleanup, removeFillers: v } })} /></Row>
         <Row t="Fix punctuation and capitals"><Switch label="Fix punctuation" on={settings.cleanup.fixPunctuation} set={(v) => set({ cleanup: { ...settings.cleanup, fixPunctuation: v } })} /></Row>
         <Row t="Sounds" d="A soft tick when listening starts and stops."><Switch label="Sounds" on={settings.sounds} set={(v) => set({ sounds: v })} /></Row>
+        <Row t="Listening pill" d="A small pill at the bottom of the screen while Maatalu listens and writes. It never takes focus from your app."><Switch label="Listening pill" on={settings.listeningPill} set={(v) => set({ listeningPill: v })} /></Row>
       </Group>
     </>,
     models: <>
@@ -174,7 +176,7 @@ export default function SettingsScreen({ settings, save, info, start }: { settin
       <Row t="Theme"><div className="tabs">{(["light", "dark", "automatic"] as const).map((t) => <button key={t} aria-pressed={settings.theme === t} onClick={() => set({ theme: t })}>{t[0].toUpperCase() + t.slice(1)}</button>)}</div></Row>
     </Group>,
     about: <Group t="Maatalu">
-      <Row t="Version" d="Dictation, import, the Library, meeting recording, summaries, Ask, and your own notes and files on a meeting."><span className="pill">{info?.version ?? "0.1.0"}</span></Row>
+      <Row t="Version" d="Dictation, meetings, the Library, summaries, Ask, and your own notes and files."><span style={{ display: "flex", gap: 10, alignItems: "center" }}><button className="btn" onClick={showHistory}>What's new</button><span className="pill">{info?.version ?? "0.1.0"}</span></span></Row>
       <Row t="Check for updates" d={upd ?? "Once a day, Maatalu asks GitHub for the latest version number. Nothing about you or your notes is sent."}>
         <span style={{ display: "flex", gap: 10, alignItems: "center" }}><button className="btn" onClick={checkNow} disabled={!inApp || upd === "Checking…"}>Check now</button>
           <Switch label="Check for updates" on={settings.checkUpdates} set={(v) => set({ checkUpdates: v })} /></span></Row>

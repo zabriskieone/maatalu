@@ -12,6 +12,17 @@ export interface Release { version: string; month: string; title: string; highli
 
 export const RELEASES: Release[] = [
   {
+    version: "0.3.6", month: "December 2026", title: "Pick your model with real numbers",
+    highlights: [
+      { title: "How accurate is each model?", text: "Models now shows a ranked chart of how many words out of 100 each speech model gets right, in meetings, everyday English and other languages. Your own dictation and meeting models are always on it, so you can see what switching would gain.", image: "whatsnew/accuracy.webp", open: "models" },
+      { title: "Accuracy on every model", text: "Each speech model's row shows its three scores as bars, with the source and date. Models nobody has measured independently yet say so, rather than showing a guess.", open: "models" },
+      { title: "Sort by what matters", text: "Sort the list by Recommended, Most accurate in meetings, or Smallest download.", open: "models" },
+    ],
+    fixes: [
+      "Figures come from the Hugging Face Open ASR Leaderboard, which tests the original models. The copies Maatalu runs on your Mac can score slightly differently.",
+    ],
+  },
+  {
     version: "0.3.5", month: "December 2026", title: "Only the voices that matter",
     highlights: [
       { title: "Rename speakers in place", text: "Click a name in the row above the transcript, or on any line, type and press Enter. Every line and the summary's action items change at once. A single line can also be moved to another speaker.", image: "whatsnew/rename.webp", open: "library" },

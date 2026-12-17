@@ -108,6 +108,8 @@ struct ModelView {
     model: Model,
     installed: bool,
     runs_here: bool,
+    /// Measured accuracy, when the Open ASR Leaderboard has measured this model.
+    accuracy: Option<maatalu_core::catalog::Accuracy>,
 }
 
 #[derive(Serialize)]
@@ -433,8 +435,15 @@ fn list_models(state: State<AppState>) -> Vec<ModelView> {
             _ => m.download.as_ref().map(|d| dir.join(&d.filename).exists()).unwrap_or(false),
         },
         runs_here: m.runs_in_this_version(),
+        accuracy: state.catalog.accuracy(&m.id).cloned(),
         model: m.clone(),
     }).collect()
+}
+
+/// Where the accuracy figures on the Models screen come from, and when they were read.
+#[tauri::command]
+fn accuracy_source(state: State<AppState>) -> maatalu_core::catalog::AccuracySource {
+    state.catalog.accuracy_source.clone()
 }
 
 #[tauri::command]
@@ -999,7 +1008,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            system_info, get_settings, save_settings, check_shortcut, display_shortcut, list_models,
+            system_info, get_settings, save_settings, check_shortcut, display_shortcut, list_models, accuracy_source,
             delete_model, download_model, recent_dictations, clean_text, speech_model_count,
             toggle_dictation, mic_level, preload_model, library_list, library_delete, library_rename,
             import_files, import_model, custom_models, delete_custom_model, write_text_file,

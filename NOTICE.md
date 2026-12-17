@@ -19,6 +19,15 @@ Each speech and language model keeps its own licence, shown on the Models screen
 `crates/maatalu-core/data/models.json`. Models are downloaded from Hugging Face when you choose them;
 apart from the small Silero speech detector above, none are bundled with the app.
 
+### Accuracy figures
+
+The accuracy bars and chart on the Models screen use word error rates published by the
+[Hugging Face Open ASR Leaderboard](https://huggingface.co/spaces/hf-audio/open_asr_leaderboard)
+(read by `tools/accuracy.py`; the date read is shown in the app). Maatalu shows them as words right out of
+100 (100 minus the error rate). The leaderboard tests the original models, so the converted copies Maatalu
+runs can score slightly differently. Where a compressed copy is shown, its figures are those of the
+full-size model and say so.
+
 Apple Intelligence runs through Apple's Foundation Models framework on the Mac; Maatalu doesn't include
 Apple's model. Claude, OpenAI and Gemini are used only when you choose them and add your own key; their
 terms apply to what you send them.

@@ -347,3 +347,29 @@ html.pillpage #root{display:grid;place-items:center;height:100%}
 @keyframes wnfade{from{opacity:0}}@keyframes wnrise{from{opacity:0;transform:translateY(10px) scale(.99)}}
 @media (max-width:700px){.wn-cards{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){.wn-veil,.wn{animation:none}}
+/* Accuracy: bars in each speech model row, and the ranked chart */
+.acc{display:grid;gap:4px;margin-top:10px;max-width:460px}
+.acc.none{display:block;font-size:12.5px;color:var(--ink3);margin-top:10px}
+.accrow{display:grid;grid-template-columns:118px minmax(0,1fr) 36px;gap:10px;align-items:center;font-size:12.5px}
+.acl{color:var(--ink2);font-weight:600}.acn{grid-column:2/4;color:var(--ink3)}
+.accbar{display:block;height:8px;border-radius:99px;background:var(--soft);border:1px solid var(--line);overflow:hidden}
+.accbar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--red2),var(--red))}
+.acv{font-variant-numeric:tabular-nums;font-weight:700;color:var(--ink);text-align:right}
+.acsrc{font-size:12px;color:var(--ink3);margin-top:2px}
+.chart{margin-top:16px}.chart h2{margin:0;font-size:17px}
+.tabs.small button{min-height:30px;padding:0 10px;font-size:12.5px}
+.chart .axis,.crow{display:grid;grid-template-columns:28px minmax(0,1fr) 70px minmax(140px,1.2fr) 40px;gap:12px;align-items:center}
+.chart .axis{margin-top:14px;font-size:11px;color:var(--ink3)}
+.chart .axis .ticks{grid-column:4;display:flex;justify-content:space-between}
+.crows{display:grid;gap:2px;margin-top:4px}
+.crow{border:0;background:none;text-align:left;font:inherit;color:inherit;padding:7px 8px;border-radius:10px;cursor:pointer}
+.crow:hover{background:var(--soft)}
+.crow.mine{background:var(--tint)}.crow.mine .accbar i{background:var(--go)}
+.cname{font-size:13.5px;font-weight:600;min-width:0;line-height:1.35}.cname .pill{margin-left:6px;vertical-align:middle;padding:1px 8px;font-size:11.5px}
+.cpos{color:var(--ink3);font-variant-numeric:tabular-nums;font-size:13px;text-align:right}
+.csize{font-size:12.5px;color:var(--ink3);text-align:right}
+.cgap{font-size:12px;color:var(--ink3);padding:3px 8px 3px 38px}
+.chart .acsrc{margin-top:10px}
+.mrow.flash{animation:mflash 1.6s ease}
+@keyframes mflash{0%,40%{background:var(--tint)}100%{background:transparent}}
+@media (max-width:760px){.crow,.chart .axis{grid-template-columns:24px minmax(0,1fr) minmax(90px,1fr) 36px}.csize{display:none}.chart .axis .ticks{grid-column:3}}

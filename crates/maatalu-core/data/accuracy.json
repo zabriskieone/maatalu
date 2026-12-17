@@ -1,0 +1,183 @@
+{
+ "source": "Hugging Face Open ASR Leaderboard",
+ "url": "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard",
+ "read": "2026-12-17",
+ "about": "Word error rates in percent (lower is better), measured by the leaderboard on the original models. meetings = AMI-Cleaned; english = average of the English short-form sets; otherLanguages = average error rate across the multilingual languages.",
+ "models": {
+  "cohere-transcribe-2.0": {
+   "leaderboardName": "CohereLabs/cohere-transcribe-2.0",
+   "measuredOnFullSize": false,
+   "meetings": 6.52,
+   "english": 4.97,
+   "otherLanguages": 2.98
+  },
+  "cohere-transcribe-2.0-nano": {
+   "leaderboardName": "CohereLabs/cohere-transcribe-2.0-nano",
+   "measuredOnFullSize": false,
+   "meetings": 7.7,
+   "english": 5.77,
+   "otherLanguages": 4.57
+  },
+  "nemotron-3.5-asr-streaming-0.6b": {
+   "leaderboardName": "nvidia/nemotron-3.5-asr-streaming-0.6b",
+   "measuredOnFullSize": false,
+   "meetings": 13.43,
+   "english": 11.09,
+   "otherLanguages": 12.13
+  },
+  "Voxtral-Mini-4B-Realtime-2602": {
+   "leaderboardName": "mistralai/Voxtral-Mini-4B-Realtime-2602",
+   "measuredOnFullSize": false,
+   "meetings": 13.34,
+   "english": 9.72,
+   "otherLanguages": 9.5
+  },
+  "parakeet-ultra": {
+   "leaderboardName": "moondream/parakeet-ultra",
+   "measuredOnFullSize": false,
+   "meetings": 8.42,
+   "english": 6.56,
+   "otherLanguages": 4.65
+  },
+  "parakeet-tdt-0.6b-v3": {
+   "leaderboardName": "nvidia/parakeet-tdt-0.6b-v3",
+   "measuredOnFullSize": false,
+   "meetings": 9.42,
+   "english": 7.04,
+   "otherLanguages": 5.26
+  },
+  "parakeet-tdt-0.6b-v2": {
+   "leaderboardName": "nvidia/parakeet-tdt-0.6b-v2",
+   "measuredOnFullSize": false,
+   "meetings": 9.09,
+   "english": 6.93,
+   "otherLanguages": null
+  },
+  "Qwen3-ASR-0.6B": {
+   "leaderboardName": "Qwen/Qwen3-ASR-0.6B-hf",
+   "measuredOnFullSize": false,
+   "meetings": 9.33,
+   "english": 7.07,
+   "otherLanguages": 9.68
+  },
+  "canary-1b-v2": {
+   "leaderboardName": "nvidia/canary-1b-v2",
+   "measuredOnFullSize": false,
+   "meetings": 13.03,
+   "english": 8.43,
+   "otherLanguages": 4.98
+  },
+  "granite-speech-5.0-470m-turboctc": {
+   "leaderboardName": "ibm-granite/granite-speech-5.0-470m-turboctc",
+   "measuredOnFullSize": false,
+   "meetings": 7.71,
+   "english": 7.41,
+   "otherLanguages": null
+  },
+  "granite-speech-4.1-2b": {
+   "leaderboardName": "ibm-granite/granite-speech-4.1-2b",
+   "measuredOnFullSize": false,
+   "meetings": 7.06,
+   "english": 7.03,
+   "otherLanguages": null
+  },
+  "Qwen3-ASR-1.7B": {
+   "leaderboardName": "Qwen/Qwen3-ASR-1.7B-hf",
+   "measuredOnFullSize": false,
+   "meetings": 8.31,
+   "english": 6.15,
+   "otherLanguages": 6.18
+  },
+  "Voxtral-Mini-3B-2507": {
+   "leaderboardName": "mistralai/Voxtral-Mini-3B-2507",
+   "measuredOnFullSize": false,
+   "meetings": 13.57,
+   "english": 8.32,
+   "otherLanguages": 7.93
+  },
+  "whisper-large-v3-turbo": {
+   "leaderboardName": "openai/whisper-large-v3-turbo",
+   "measuredOnFullSize": false,
+   "meetings": 13.88,
+   "english": 8.75,
+   "otherLanguages": 11.24
+  },
+  "whisper-large-v3": {
+   "leaderboardName": "openai/whisper-large-v3",
+   "measuredOnFullSize": false,
+   "meetings": 13.63,
+   "english": 8.24,
+   "otherLanguages": 12.99
+  },
+  "granite-speech-4.1-2b-nar": {
+   "leaderboardName": "ibm-granite/granite-speech-4.1-2b-nar",
+   "measuredOnFullSize": false,
+   "meetings": 6.96,
+   "english": 7.16,
+   "otherLanguages": 4.96
+  },
+  "granite-speech-5.0-470m-turboctc-nc": {
+   "leaderboardName": "ibm-granite/granite-speech-5.0-470m-turboctc-nc",
+   "measuredOnFullSize": false,
+   "meetings": 7.31,
+   "english": 6.98,
+   "otherLanguages": null
+  },
+  "MOSS-Transcribe-Diarize": {
+   "leaderboardName": "OpenMOSS-Team/MOSS-Transcribe-Diarize",
+   "measuredOnFullSize": false,
+   "meetings": 8.33,
+   "english": 6.91,
+   "otherLanguages": 8.23
+  },
+  "nemotron-speech-streaming-en-0.6b": {
+   "leaderboardName": "nvidia/nemotron-speech-streaming-en-0.6b",
+   "measuredOnFullSize": false,
+   "meetings": 8.84,
+   "english": 7.47,
+   "otherLanguages": null
+  },
+  "Voxtral-Small-24B-2507": {
+   "leaderboardName": "mistralai/Voxtral-Small-24B-2507",
+   "measuredOnFullSize": false,
+   "meetings": 13.25,
+   "english": 7.44,
+   "otherLanguages": 6.08
+  },
+  "whisper-large-v3-turbo-q5_0": {
+   "leaderboardName": "openai/whisper-large-v3-turbo",
+   "measuredOnFullSize": true,
+   "meetings": 13.88,
+   "english": 8.75,
+   "otherLanguages": 11.24
+  },
+  "whisper-large-v3-q5_0": {
+   "leaderboardName": "openai/whisper-large-v3",
+   "measuredOnFullSize": true,
+   "meetings": 13.63,
+   "english": 8.24,
+   "otherLanguages": 12.99
+  },
+  "parakeet-tdt-0.6b-v3-int8-onnx": {
+   "leaderboardName": "nvidia/parakeet-tdt-0.6b-v3",
+   "measuredOnFullSize": true,
+   "meetings": 9.42,
+   "english": 7.04,
+   "otherLanguages": 5.26
+  },
+  "parakeet-tdt-0.6b-v2-int8-onnx": {
+   "leaderboardName": "nvidia/parakeet-tdt-0.6b-v2",
+   "measuredOnFullSize": true,
+   "meetings": 9.09,
+   "english": 6.93,
+   "otherLanguages": null
+  },
+  "parakeet-tdt-0.6b-v3-fp32-onnx": {
+   "leaderboardName": "nvidia/parakeet-tdt-0.6b-v3",
+   "measuredOnFullSize": true,
+   "meetings": 9.42,
+   "english": 7.04,
+   "otherLanguages": 5.26
+  }
+ }
+}

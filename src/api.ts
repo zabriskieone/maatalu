@@ -36,7 +36,11 @@ export interface ModelView {
   license: string; description: string; engine: string; curated: boolean; recommended: boolean;
   download: { url: string; filename: string; sha256: string | null } | null;
   installed: boolean; runsHere: boolean;
+  accuracy?: Accuracy | null;
 }
+/** Word error rates (%) from the Open ASR Leaderboard. Lower is better. */
+export interface Accuracy { leaderboardName: string; measuredOnFullSize: boolean; meetings?: number | null; english?: number | null; otherLanguages?: number | null }
+export interface AccuracySource { source: string; url: string; read: string }
 export interface SystemInfo {
   platform: "mac" | "windows"; memoryGb: number; appleSilicon: boolean; version: string; firstRun?: boolean;
   recommendation: { dictation: string; meetings: string; summaries: string };
@@ -73,6 +77,7 @@ export const api = {
   checkShortcut: (shortcut: Shortcut) => invoke<Check>("check_shortcut", { shortcut }),
   displayShortcut: (shortcut: Shortcut) => invoke<string>("display_shortcut", { shortcut }),
   listModels: () => invoke<ModelView[]>("list_models"),
+  accuracySource: () => invoke<AccuracySource>("accuracy_source"),
   downloadModel: (id: string) => invoke<void>("download_model", { id }),
   deleteModel: (id: string) => invoke<void>("delete_model", { id }),
   recentDictations: (limit: number) => invoke<Dictation[]>("recent_dictations", { limit }),

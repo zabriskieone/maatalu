@@ -63,6 +63,40 @@ struct CatalogFile {
     models: Vec<Model>,
 }
 
+/// How accurate a speech model is, as word error rates in percent (lower is better), from the
+/// Open ASR Leaderboard (data/accuracy.json, built by tools/accuracy.py). A missing figure means
+/// the leaderboard didn't measure the model on that test.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Accuracy {
+    pub leaderboard_name: String,
+    /// The figures are for the full-size original of this compressed copy.
+    pub measured_on_full_size: bool,
+    /// Meeting recordings (AMI).
+    pub meetings: Option<f32>,
+    /// The average across the English test sets.
+    pub english: Option<f32>,
+    /// The average across the other languages tested.
+    pub other_languages: Option<f32>,
+}
+
+/// Where the accuracy figures come from, for the note under them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccuracySource {
+    pub source: String,
+    pub url: String,
+    /// The date the figures were read, as YYYY-MM-DD.
+    pub read: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct AccuracyFile {
+    #[serde(flatten)]
+    source: AccuracySource,
+    models: std::collections::BTreeMap<String, Accuracy>,
+}
+
 /// The computer Maatalu runs on, for recommendations.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Hardware {
@@ -82,12 +116,20 @@ pub struct Recommendation {
 #[derive(Debug, Clone)]
 pub struct Catalog {
     pub models: Vec<Model>,
+    pub accuracy: std::collections::BTreeMap<String, Accuracy>,
+    pub accuracy_source: AccuracySource,
 }
 
 impl Catalog {
     pub fn bundled() -> Catalog {
         let file: CatalogFile = serde_json::from_str(include_str!("../data/models.json")).expect("bundled models.json is valid");
-        Catalog { models: file.models }
+        let acc: AccuracyFile = serde_json::from_str(include_str!("../data/accuracy.json")).expect("bundled accuracy.json is valid");
+        Catalog { models: file.models, accuracy: acc.models, accuracy_source: acc.source }
+    }
+
+    /// The measured accuracy of a model, if the leaderboard has measured it.
+    pub fn accuracy(&self, id: &str) -> Option<&Accuracy> {
+        self.accuracy.get(id)
     }
 
     pub fn get(&self, id: &str) -> Option<&Model> {
@@ -113,6 +155,27 @@ impl Catalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accuracy_figures_belong_to_speech_models_and_make_sense() {
+        let c = Catalog::bundled();
+        assert!(c.accuracy.len() >= 20, "only {} models measured", c.accuracy.len());
+        assert!(c.accuracy_source.url.starts_with("https://huggingface.co/spaces/hf-audio/open_asr_leaderboard"));
+        assert_eq!(c.accuracy_source.read.len(), 10);
+        for (id, a) in &c.accuracy {
+            let m = c.get(id).unwrap_or_else(|| panic!("{id} isn't in the catalogue"));
+            assert_eq!(m.kind, Kind::Speech, "{id}");
+            assert!(a.meetings.is_some() || a.english.is_some() || a.other_languages.is_some(), "{id} has no figures");
+            for v in [a.meetings, a.english, a.other_languages].into_iter().flatten() {
+                assert!((0.5..60.0).contains(&v), "{id}: {v}% isn't a plausible error rate");
+            }
+            // A compressed copy takes its original's figures, and says so.
+            if a.measured_on_full_size { assert!(id.contains("q5") || id.contains("onnx"), "{id}"); }
+        }
+        let turbo = c.accuracy("whisper-large-v3-turbo").expect("the default meeting model is measured");
+        assert!(turbo.meetings.unwrap() > turbo.english.unwrap(), "meetings are harder than read speech");
+        assert!(c.accuracy("whisper-small").is_none());
+    }
 
     #[test]
     fn bundled_catalogue_is_complete() {

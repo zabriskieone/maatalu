@@ -50,20 +50,18 @@ Needs a Mac with Apple silicon (M1 or later) and macOS 13 or later; recording a 
 Maatalu checks for new versions once a day and shows what's new after each update.
 A Windows version is planned.
 
-## What's in 0.3.4
+## What's in 0.3.6
 
-*At home in your menu bar.*
+*Pick your model with real numbers.*
 
-- **The listening pill.** A small pill floats at the bottom of your screen while Maatalu listens and
-  writes, with a live level so you know it hears you. It never takes focus, so your words land where
-  you were typing.
-- **Open at login, quietly.** Maatalu can start when you log in and wait in the menu bar. Closing the
-  window keeps it running; quit from the menu-bar icon or with ⌘Q.
-- **Your Dock, your choice.** Keep Maatalu in the Dock, or let its icon appear only while the window
-  is open. You can hide the menu-bar icon too.
-- **A soft tick** when listening starts and stops (Settings → Dictation).
-- **What's new after updating**, and every version's notes in Settings → About.
-- Only one Maatalu runs at a time.
+- **How accurate is each model?** Models shows a ranked chart of how many words out of 100 each speech
+  model gets right, in meetings, everyday English and other languages, with your own models always on it.
+- **Accuracy on every model.** Each speech model's row shows its three scores as bars. Models nobody has
+  measured independently yet say so.
+- **Sort by** Recommended, Most accurate in meetings, or Smallest.
+
+0.3.5 added in-place speaker renaming, a built-in speech detector so silence stays silent, and
+leaving out quieter voices near you during calls.
 
 Earlier releases: [all release notes](docs/release-notes) · [releases](https://github.com/zabriskieone/maatalu/releases).
 
@@ -196,7 +194,7 @@ MAATALU_TEST_LLM_URL=http://localhost:11434/v1 MAATALU_TEST_LLM_MODEL=llama3.2 c
 | `src-tauri` | The app: microphone (`recorder.rs`), meetings (`meeting.rs`), speech engine and speaker labels (`speech.rs`), pasting (`paster.rs`), file import (`importer.rs`), AI engines and keys (`ai.rs`), menu-bar icon, model downloads, and the commands the interface calls |
 | `apple-ai` | A small Swift helper that lets Maatalu use Apple Intelligence on the Mac |
 | `src` | The interface (React) |
-| `tools` | `build_catalog.py`, which builds the model catalogue |
+| `tools` | `build_catalog.py`, which builds the model catalogue, and `accuracy.py`, which reads the [Open ASR Leaderboard](https://huggingface.co/spaces/hf-audio/open_asr_leaderboard) into `crates/maatalu-core/data/accuracy.json` for the accuracy bars (run it before each release) |
 
 ## Licence
 

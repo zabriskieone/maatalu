@@ -12,6 +12,19 @@ export interface Release { version: string; month: string; title: string; highli
 
 export const RELEASES: Release[] = [
   {
+    version: "0.3.5", month: "December 2026", title: "Only the voices that matter",
+    highlights: [
+      { title: "Rename speakers in place", text: "Click a name in the row above the transcript, or on any line, type and press Enter. Every line and the summary's action items change at once. A single line can also be moved to another speaker.", image: "whatsnew/rename.webp", open: "library" },
+      { title: "Silence stays silent", text: "A small speech detector, built into Maatalu, now sends only the moments when someone is speaking to your speech model, in meetings and dictation. Pauses and room noise no longer turn into words you never said.", open: "meeting" },
+      { title: "Voices near you, left out", text: "In a call, voices on your microphone that are much quieter than yours, like colleagues talking nearby, are left out. The people on the call come in through the meeting's audio, so none of their words are lost. Choose how strict in Settings → Privacy and storage → Meetings.", open: "settings:privacy" },
+    ],
+    fixes: [
+      "Renaming a speaker or a note did nothing in the Mac app; it now works in place.",
+      "Meeting lines are timed to the speech itself, not the silence around it.",
+      "Deleting a note or a file now asks with a proper Mac dialog.",
+    ],
+  },
+  {
     version: "0.3.4", month: "December 2026", title: "At home in your menu bar",
     highlights: [
       { title: "The listening pill", text: "A small pill floats at the bottom of your screen while Maatalu listens and writes, with a live level so you know it hears you. It never takes focus, so your words still land where you were typing.", image: "whatsnew/pill.webp", open: "settings:dictation" },

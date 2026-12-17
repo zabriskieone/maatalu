@@ -290,6 +290,12 @@ fn end_dictation(app: &AppHandle) {
     announce(app, DictationEvent::state("transcribing"));
     let app = app.clone();
     std::thread::spawn(move || {
+        // Only the stretch where you spoke goes to the model; with no speech at all, nothing does,
+        // so a quiet room can't turn into made-up words.
+        let Some(pcm) = engine.trim_to_speech(pcm) else {
+            busy.store(false, Ordering::SeqCst);
+            return announce(&app, DictationEvent { message: Some("Didn't hear anyone speak.".into()), ..DictationEvent::state("done") });
+        };
         let result = model_file.and_then(|path| engine.transcribe(&path, &pcm, &settings.language, &settings.cleanup.custom_words, false));
         busy.store(false, Ordering::SeqCst);
         let heard = match result {
@@ -974,9 +980,11 @@ pub fn run() {
             if first_run { let _ = settings.save(&data_dir.join("settings.json")); }
             let shortcut = settings.shortcut.clone();
             let days = settings.keep_history_days;
+            let engine = Arc::new(speech::Engine::default());
+            engine.set_vad_dir(&data_dir.join("detector"));
             app.manage(AppState {
                 catalog: Catalog::bundled(), settings: Mutex::new(settings), data_dir: data_dir.clone(),
-                mic: recorder::Mic::spawn(), engine: Arc::new(speech::Engine::default()),
+                mic: recorder::Mic::spawn(), engine,
                 recording: Mutex::new(None), busy: Arc::new(AtomicBool::new(false)), meeting: Mutex::new(None),
                 first_run,
             });

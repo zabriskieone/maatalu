@@ -26,6 +26,7 @@ export interface Settings {
   meetingAudio: "both" | "micOnly" | "systemOnly";
   keepMeetingAudio: boolean;
   labelSpeakers: boolean;
+  nearbyVoices: "keep" | "gentle" | "standard" | "strict";
   checkUpdates: boolean;
 }
 export type Kind = "speech" | "speakers" | "helper" | "summary" | "cloud";

@@ -122,10 +122,12 @@ Earlier releases: [all release notes](docs/release-notes) · [releases](https://
   cursor is. Terminals get the text typed instead, password fields are never typed into, and if a
   paste fails the text stays on your clipboard.
 - **Meetings:** your microphone and the meeting's audio (the other people, as your Mac plays them)
-  are recorded and transcribed live. When you stop, the echo of other voices is removed from your
-  microphone, speakers are told apart and the meeting is saved. You choose whether to keep the
-  recording for playback.
-- **Library:** every meeting, dictation and import, searchable. Rename speakers, play a meeting back
+  are recorded and transcribed live. A built-in speech detector (Silero VAD) sends only the moments
+  with speech to the model, so silence and room noise don't become words. In a call, voices much
+  quieter than yours (people near you) are left out of your side; when you stop, the echo of the
+  call is removed from your microphone, speakers are told apart and the meeting is saved. You
+  choose whether to keep the recording for playback.
+- **Library:** every meeting, dictation and import, searchable. Rename speakers in place, play a meeting back
   from any line, and export to Markdown, text, SRT or PDF.
 - **Import:** audio or video (MP3, M4A, WAV, MP4, MOV and more) to transcribe, or transcripts and
   notes (TXT, Markdown, SRT, VTT).
@@ -190,7 +192,7 @@ MAATALU_TEST_LLM_URL=http://localhost:11434/v1 MAATALU_TEST_LLM_MODEL=llama3.2 c
 
 | Folder | What's in it |
 |---|---|
-| `crates/maatalu-core` | The logic, tested without the interface: model catalogue and recommendations, shortcuts, paste rules, clean-up, settings, history, the Library and transcript formats, audio splitting, meetings (live pieces, echo removal, speaker labels), Library search by keywords and meaning (`ask.rs`), version checks (`update.rs`) and the summary and Ask prompts (`assist.rs`) |
+| `crates/maatalu-core` | The logic, tested without the interface: model catalogue and recommendations, shortcuts, paste rules, clean-up, settings, history, the Library and transcript formats, audio splitting, speech detection and nearby-voice filtering (`voice.rs`), meetings (live pieces, echo removal, speaker labels), Library search by keywords and meaning (`ask.rs`), version checks (`update.rs`) and the summary and Ask prompts (`assist.rs`) |
 | `src-tauri` | The app: microphone (`recorder.rs`), meetings (`meeting.rs`), speech engine and speaker labels (`speech.rs`), pasting (`paster.rs`), file import (`importer.rs`), AI engines and keys (`ai.rs`), menu-bar icon, model downloads, and the commands the interface calls |
 | `apple-ai` | A small Swift helper that lets Maatalu use Apple Intelligence on the Mac |
 | `src` | The interface (React) |

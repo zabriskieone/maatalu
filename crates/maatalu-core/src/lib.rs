@@ -15,3 +15,4 @@ pub mod paste;
 pub mod settings;
 pub mod shortcut;
 pub mod update;
+pub mod voice;

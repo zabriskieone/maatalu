@@ -5,7 +5,11 @@
 use maatalu_core::library::Segment;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use transcribe_cpp::{Feature, Model, RunOptions, Session, TimestampKind};
+use transcribe_cpp::{Feature, Model, RunOptions, Session, TimestampKind, VadOptions, VadSession};
+
+/// Silero VAD v6.2.0 (MIT), in the whisper.cpp format: 0.9 MB, so it ships inside the app.
+/// From huggingface.co/ggml-org/whisper-vad; SHA-256 2aa269b7…6987.
+const VAD_MODEL: &[u8] = include_bytes!("../resources/silero-vad-v6.2.0.bin");
 
 /// The longest piece sent to a model at once: 28 seconds of 16 kHz audio.
 const PIECE: usize = 16_000 * 28;
@@ -31,6 +35,9 @@ pub struct Engine {
     loaded: Mutex<Vec<Loaded>>,
     /// Speaker-labelling runs in progress; each loads its own model outside `loaded`.
     labelling: std::sync::atomic::AtomicUsize,
+    /// Where the speech detector's model is written, and the detector once loaded.
+    vad_path: Mutex<Option<PathBuf>>,
+    vad: Mutex<Option<VadSession>>,
 }
 
 /// Counts a speaker-labelling run for as long as it lives.
@@ -43,6 +50,47 @@ impl Drop for Running<'_> {
 }
 
 impl Engine {
+    /// Writes the speech detector's model into `dir` (once), so it can be loaded from disk.
+    pub fn set_vad_dir(&self, dir: &Path) {
+        let path = dir.join("silero-vad-v6.2.0.bin");
+        let fresh = std::fs::metadata(&path).map(|m| m.len() == VAD_MODEL.len() as u64).unwrap_or(false);
+        if fresh || (std::fs::create_dir_all(dir).is_ok() && std::fs::write(&path, VAD_MODEL).is_ok()) {
+            *self.vad_path.lock().unwrap() = Some(path);
+        }
+    }
+
+    /// Where someone is speaking in 16 kHz audio, as (start, end) sample positions. An error
+    /// means the detector isn't available, and callers keep all the audio. `threshold` is how
+    /// sure it must be that a moment is speech, from 0 to 1 (0.5 is Silero's own default).
+    pub fn speech_spans(&self, pcm: &[f32], threshold: f64) -> Result<Vec<(usize, usize)>, String> {
+        let mut vad = self.vad.lock().unwrap();
+        if vad.is_none() {
+            let path = self.vad_path.lock().unwrap().clone().ok_or("The speech detector isn't set up.")?;
+            let model = Model::load(&path).map_err(|e| format!("Couldn't load the speech detector: {e}"))?;
+            *vad = Some(model.vad_session().map_err(|e| format!("Couldn't start the speech detector: {e}"))?);
+        }
+        let options = VadOptions { threshold, min_silence_ms: 300, speech_pad_ms: 100, ..Default::default() };
+        let out = vad.as_mut().expect("loaded").run(pcm, &options).map_err(|e| format!("Speech detection failed: {e}"))?;
+        Ok(out.segments.iter()
+            .map(|s| (s.start_sample.max(0) as usize, (s.end_sample.max(0) as usize).min(pcm.len())))
+            .filter(|(a, b)| b > a)
+            .collect())
+    }
+
+    /// For dictation: the audio from the first word to the last (pauses in between are kept so
+    /// the words stay in one piece), or None when nobody spoke. Leaning towards keeping audio:
+    /// a missed dictation is worse than a stray word. Without the detector, all of it.
+    pub fn trim_to_speech(&self, pcm: Vec<f32>) -> Option<Vec<f32>> {
+        match self.speech_spans(&pcm, 0.35) {
+            Ok(spans) => {
+                let (first, last) = (spans.first()?.0, spans.last()?.1);
+                let pad = 16_000 / 4;
+                Some(pcm[first.saturating_sub(pad)..(last + pad).min(pcm.len())].to_vec())
+            }
+            Err(e) => { eprintln!("{e}"); Some(pcm) }
+        }
+    }
+
     /// Loads a model file ahead of time so the first dictation is quick.
     pub fn preload(&self, path: &Path) -> Result<(), String> {
         let mut slots = self.loaded.lock().unwrap();
@@ -97,12 +145,19 @@ impl Engine {
     /// Frees the model's memory.
     pub fn unload(&self) {
         self.loaded.lock().unwrap().clear();
+        *self.vad.lock().unwrap() = None;
     }
 
     /// Frees the models if nothing is using them right now; false while a transcription or
     /// speaker labelling is running.
     pub fn try_unload(&self) -> bool {
         if self.labelling.load(std::sync::atomic::Ordering::SeqCst) > 0 { return false; }
+        // The speech detector is a model too, and must be released before the GPU library exits.
+        match self.vad.try_lock() {
+            Ok(mut v) => *v = None,
+            Err(std::sync::TryLockError::Poisoned(p)) => *p.into_inner() = None,
+            Err(std::sync::TryLockError::WouldBlock) => return false,
+        }
         match self.loaded.try_lock() {
             Ok(mut slots) => { slots.clear(); true }
             Err(std::sync::TryLockError::Poisoned(p)) => { p.into_inner().clear(); true }
@@ -186,5 +241,76 @@ impl Engine {
             }).collect()
         };
         Ok(Heard { text: t.text.trim().to_string(), segments })
+    }
+}
+
+/// Checks of the speech detector on a real recording. Needs a 16 kHz mono WAV of someone
+/// speaking in MAATALU_TEST_SPEECH (for example whisper.cpp's samples/jfk.wav); skipped without.
+#[cfg(test)]
+mod detector_tests {
+    use super::Engine;
+
+    fn speech() -> Option<Vec<f32>> {
+        let path = std::env::var("MAATALU_TEST_SPEECH").ok()?;
+        let mut r = hound::WavReader::open(path).ok()?;
+        Some(r.samples::<i16>().filter_map(Result::ok).map(|x| x as f32 / 32768.0).collect())
+    }
+
+    /// Quiet, steady room noise (a simple random sequence, so the test is repeatable).
+    fn noise(seconds: usize, level: f32) -> Vec<f32> {
+        let mut x: u32 = 12345;
+        (0..16_000 * seconds).map(|_| { x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); ((x >> 8) as f32 / 16_777_216.0 * 2.0 - 1.0) * level }).collect()
+    }
+
+    fn engine() -> Engine {
+        let e = Engine::default();
+        e.set_vad_dir(&std::env::temp_dir().join(format!("maatalu-vad-{}", std::process::id())));
+        e
+    }
+
+    #[test]
+    fn finds_speech_and_ignores_noise_and_silence() {
+        let Some(talk) = speech() else { return };
+        let e = engine();
+        // Three seconds of room noise, the speech, then three seconds of silence.
+        let mut pcm = noise(3, 0.01);
+        pcm.extend(&talk);
+        pcm.extend(vec![0.0; 16_000 * 3]);
+        let spans = e.speech_spans(&pcm, 0.5).expect("detector runs");
+        println!("spans (s): {:?}", spans.iter().map(|(a, b)| (*a as f32 / 16e3, *b as f32 / 16e3)).collect::<Vec<_>>());
+        assert!(!spans.is_empty());
+        assert!(spans[0].0 >= 16_000 * 3 - 16_000 / 5, "speech found in the noise: {spans:?}");
+        assert!(spans.last().unwrap().1 <= 16_000 * 3 + talk.len() + 16_000 / 2, "speech found in the silence");
+        let found: usize = spans.iter().map(|(a, b)| b - a).sum();
+        assert!(found > talk.len() / 2, "too little speech found: {found}");
+        // Noise and silence alone: nothing.
+        assert!(e.speech_spans(&noise(5, 0.01), 0.5).unwrap().is_empty());
+        assert!(e.trim_to_speech(noise(4, 0.01)).is_none());
+        assert!(e.trim_to_speech(vec![0.0; 16_000 * 2]).is_none());
+        // Dictation keeps from the first word to the last, trimming the rest.
+        let trimmed = e.trim_to_speech(pcm.clone()).unwrap();
+        assert!(trimmed.len() < pcm.len() - 16_000 * 4 && trimmed.len() >= talk.len() / 2);
+        assert!(e.try_unload());
+    }
+
+    #[test]
+    fn a_voice_further_away_measures_quieter() {
+        use maatalu_core::voice::{active_loudness_db, merge_spans, VoiceLevel, NearbyVoices};
+        let Some(talk) = speech() else { return };
+        let e = engine();
+        // You, close to the microphone, then the same voice 14 dB quieter (about five times further away).
+        let far: Vec<f32> = talk.iter().map(|x| x * 0.2).collect();
+        let near_spans = merge_spans(&e.speech_spans(&talk, 0.5).unwrap(), 8_000, 3_200, talk.len());
+        let far_spans = merge_spans(&e.speech_spans(&far, 0.5).unwrap(), 8_000, 3_200, far.len());
+        assert!(!far_spans.is_empty(), "the quieter voice is still detected as speech");
+        let near_db = active_loudness_db(&talk, &near_spans, 16_000);
+        let far_db = active_loudness_db(&far, &far_spans, 16_000);
+        println!("near {near_db:.1} dB, far {far_db:.1} dB");
+        assert!((near_db - far_db - 14.0).abs() < 1.0);
+        let mut you = VoiceLevel::default();
+        you.add(near_db, 11_000);
+        assert!(you.is_nearby(far_db, NearbyVoices::Standard));
+        assert!(!you.is_nearby(near_db - 4.0, NearbyVoices::Standard));
+        assert!(e.try_unload());
     }
 }

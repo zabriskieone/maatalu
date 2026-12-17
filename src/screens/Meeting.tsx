@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, fmtTime, inApp, onMeeting, onSegment, type LiveSegment, type Levels, type MeetingState, type Settings } from "../api";
 import { Icon } from "../icons";
+import { NEARBY } from "./Settings";
 
 const SOURCES: [Settings["meetingAudio"], string][] = [["both", "My microphone and the meeting's audio"], ["micOnly", "My microphone only (in-person meetings)"], ["systemOnly", "The meeting's audio only (a talk or webinar)"]];
 
@@ -98,10 +99,13 @@ export default function Meeting({ settings, save, openNote }: { settings: Settin
           <label className="field"><span>Record</span>
             <select value={settings.meetingAudio} onChange={(e) => save({ ...settings, meetingAudio: e.target.value as Settings["meetingAudio"] })}>
               {SOURCES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+          {settings.meetingAudio === "both" && <label className="field"><span>Voices near you</span>
+            <select value={settings.nearbyVoices} onChange={(e) => save({ ...settings, nearbyVoices: e.target.value as Settings["nearbyVoices"] })}>
+              {NEARBY.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>}
           <label className="chk"><input type="checkbox" checked={settings.keepMeetingAudio} onChange={(e) => save({ ...settings, keepMeetingAudio: e.target.checked })} /><span>Keep the recording so I can play it back (off keeps the transcript only)</span></label>
           <label className="chk"><input type="checkbox" checked={settings.labelSpeakers} onChange={(e) => save({ ...settings, labelSpeakers: e.target.checked })} /><span>Tell the other speakers apart{!speakerModel && " (download Streaming Sortformer or Nemotron 3 Diarization under Models → Speaker labels)"}</span></label>
         </>}
-        <p className="note">Transcribed with your meeting model{settings ? ` (${settings.meetingModel})` : ""}, or your dictation model if that's the one downloaded. Headphones give the cleanest transcript; without them, Maatalu removes the echo of other voices from your microphone.</p>
+        <p className="note">Transcribed with your meeting model{settings ? ` (${settings.meetingModel})` : ""}, or your dictation model if that's the one downloaded. Only moments with speech are transcribed, so silence and room noise don't turn into words. Headphones give the cleanest transcript; without them, Maatalu removes the echo of the call from your microphone.</p>
       </section>
       {problem && <div className="banner">{problem}</div>}
       <div className="row" style={{ justifyContent: "flex-end", marginTop: 14 }}>

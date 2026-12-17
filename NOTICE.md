@@ -7,6 +7,7 @@ Maatalu includes these open-source libraries and data, under their own licences.
 | [@handy-computer/models](https://github.com/handy-computer/models) 0.5.0 | The model catalogue (names, sizes, languages and download links), copied in `tools/catalog-source.json` | MIT, © 2025 CJ Pais |
 | [transcribe.cpp / transcribe-cpp](https://github.com/handy-computer/transcribe.cpp) | The speech engine: runs Whisper, Parakeet, Moonshine and other models on this computer | MIT |
 | [handy-recorder](https://github.com/handy-computer/handy-recorder) | Microphone capture at 16 kHz mono | MIT |
+| [Silero VAD](https://github.com/snakers4/silero-vad) v6.2.0, in the whisper.cpp format from [ggml-org/whisper-vad](https://huggingface.co/ggml-org/whisper-vad) | The speech detector built into the app (`src-tauri/resources/silero-vad-v6.2.0.bin`, 0.9 MB): finds when someone is speaking, so only speech is transcribed | MIT, © 2020-present Silero Team |
 | [enigo](https://github.com/enigo-rs/enigo), [arboard](https://github.com/1Password/arboard), [active-win-pos-rs](https://github.com/dimusic/active-win-pos-rs) | Pressing paste or typing, the clipboard, and which app has focus | MIT (arboard: MIT or Apache-2.0) |
 | [cpal](https://github.com/RustAudio/cpal) (as handy-cpal), [hound](https://github.com/ruuda/hound) | Recording the meeting's audio (Core Audio taps, WASAPI loopback), and WAV files | Apache-2.0 |
 | [Symphonia](https://github.com/pdeljanov/Symphonia), [Rubato](https://github.com/HEnquist/rubato) | Reading audio and video files for Import, and changing their sample rate | MPL-2.0; MIT or Apache-2.0 |
@@ -16,7 +17,7 @@ Maatalu includes these open-source libraries and data, under their own licences.
 
 Each speech and language model keeps its own licence, shown on the Models screen and in
 `crates/maatalu-core/data/models.json`. Models are downloaded from Hugging Face when you choose them;
-none are bundled with the app.
+apart from the small Silero speech detector above, none are bundled with the app.
 
 Apple Intelligence runs through Apple's Foundation Models framework on the Mac; Maatalu doesn't include
 Apple's model. Claude, OpenAI and Gemini are used only when you choose them and add your own key; their

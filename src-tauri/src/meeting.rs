@@ -9,6 +9,7 @@ use audio_capture::{AudioChunk, Recorder, RecorderConfig, Sink};
 use maatalu_core::library::{self, Note, Segment, Source};
 use maatalu_core::meeting::{self as logic, Chunker, Track};
 use maatalu_core::settings::{MeetingAudio, Settings};
+use maatalu_core::voice::{self, VoiceLevel};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -284,20 +285,31 @@ pub fn start(app: AppHandle, engine: Arc<Engine>, opt: StartOptions) -> Result<M
         let started_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         let tracks: Vec<(Track, Arc<TrackBuf>)> = [(Track::Mic, mic_buf), (Track::System, sys_buf)]
             .into_iter().filter_map(|(t, b)| b.map(|b| (t, b))).collect();
-        let mut done: Vec<(Track, Segment)> = Vec::new();
+        // Each line with the loudness of its speech, to leave out quieter voices near you at the end.
+        let mut done: Vec<(Track, Segment, f32)> = Vec::new();
         let lang = opt.settings.language.clone();
         let words = opt.settings.cleanup.custom_words.clone();
-        let transcribe = |track: Track, at: usize, piece: Vec<f32>, done: &mut Vec<(Track, Segment)>| {
+        // Quieter voices are only left out in a call, where the people on it come in on the
+        // meeting's audio. In a room (microphone only), everyone is on the microphone.
+        let nearby = opt.settings.nearby_voices;
+        let gate = nearby.margin_db().is_some() && tracks.iter().any(|(t, _)| *t == Track::System) && tracks.iter().any(|(t, _)| *t == Track::Mic);
+        let mut you = VoiceLevel::default();
+        let transcribe = |track: Track, at: usize, piece: Vec<f32>, done: &mut Vec<(Track, Segment, f32)>, you: &mut VoiceLevel| {
             let offset = at as u64 * 1000 / RATE as u64;
-            match engine.transcribe(&opt.model, &piece, &lang, &words, true) {
-                Ok(heard) => for mut s in heard.segments {
+            match heard_speech(&engine, &opt.model, &piece, &lang, &words) {
+                Ok(lines) => for Line { segment: mut s, db, speech_ms } in lines {
                     s.start_ms += offset;
                     s.end_ms += offset;
-                    s.speaker = None;
                     s.text = maatalu_core::cleanup::clean(&s.text, &opt.settings.cleanup);
                     if s.text.is_empty() { continue; }
-                    let _ = app.emit("meeting-segment", LiveSegment { track, start_ms: s.start_ms, end_ms: s.end_ms, text: s.text.clone() });
-                    done.push((track, s));
+                    let nearby_voice = track == Track::Mic && gate && {
+                        you.add(db, speech_ms);
+                        you.is_nearby(db, nearby)
+                    };
+                    if !nearby_voice {
+                        let _ = app.emit("meeting-segment", LiveSegment { track, start_ms: s.start_ms, end_ms: s.end_ms, text: s.text.clone() });
+                    }
+                    done.push((track, s, db));
                 },
                 Err(e) => emit_state(&app, MeetingState { state: "recording".into(), message: Some(e), ..state.clone() }),
             }
@@ -319,7 +331,7 @@ pub fn start(app: AppHandle, engine: Arc<Engine>, opt: StartOptions) -> Result<M
             }
             for (t, b) in &tracks {
                 let next = b.chunker.lock().unwrap().take(RATE, RATE * 12, RATE * 28, RATE * 4, false);
-                if let Some((at, piece)) = next { transcribe(*t, at, piece, &mut done); }
+                if let Some((at, piece)) = next { transcribe(*t, at, piece, &mut done, &mut you); }
             }
         }
 
@@ -333,13 +345,19 @@ pub fn start(app: AppHandle, engine: Arc<Engine>, opt: StartOptions) -> Result<M
             loop {
                 let next = b.chunker.lock().unwrap().take(RATE, RATE * 12, RATE * 28, RATE * 4, true);
                 let Some((at, piece)) = next else { break };
-                transcribe(*t, at, piece, &mut done);
+                transcribe(*t, at, piece, &mut done, &mut you);
             }
         }
 
+        // Now that the whole meeting has been heard, your voice's level is known best: leave out
+        // the microphone lines that were someone quieter nearby (including early ones shown live).
         let (mic_segs, mut sys_segs): (Vec<Segment>, Vec<Segment>) = {
             let mut m = Vec::new(); let mut s = Vec::new();
-            for (t, seg) in done { if t == Track::Mic { m.push(seg) } else { s.push(seg) } }
+            for (t, seg, db) in done {
+                if t == Track::Mic {
+                    if !(gate && you.is_nearby(db, nearby)) { m.push(seg) }
+                } else { s.push(seg) }
+            }
             (m, s)
         };
         let mic_segs = logic::remove_echo(mic_segs, &sys_segs);
@@ -383,6 +401,43 @@ pub fn start(app: AppHandle, engine: Arc<Engine>, opt: StartOptions) -> Result<M
     Ok(meeting)
 }
 
+/// A line heard in one piece of a meeting, with how loud its speech was and how long.
+pub struct Line {
+    /// Times are within the piece.
+    pub segment: Segment,
+    pub db: f32,
+    pub speech_ms: u64,
+}
+
+/// Transcribes the speech in one piece of a track. Only stretches with speech go to the model:
+/// the rest is silenced, so room noise and silence can't become made-up words, and times within
+/// the piece don't move. A piece with no speech never reaches the model.
+pub fn heard_speech(engine: &Engine, model: &Path, piece: &[f32], language: &str, words: &[String]) -> Result<Vec<Line>, String> {
+    let spans = match engine.speech_spans(piece, 0.5) {
+        Ok(found) => voice::merge_spans(&found, RATE / 2, RATE / 5, piece.len()),
+        Err(e) => { eprintln!("{e}"); vec![(0, piece.len())] }
+    };
+    if spans.is_empty() { return Ok(Vec::new()); }
+    let heard = engine.transcribe(model, &voice::keep_only(piece, &spans), language, words, true)?;
+    let mut lines = Vec::new();
+    for mut s in heard.segments {
+        // Where this line sits in the piece, and how much of that is speech.
+        let (a, b) = ((s.start_ms as usize * RATE / 1000).min(piece.len()), (s.end_ms as usize * RATE / 1000).min(piece.len()));
+        let speech = voice::within(&spans, a, b);
+        let speech_len: usize = speech.iter().map(|(x, y)| y - x).sum();
+        if b > a && speech_len * 4 < b - a && speech_len < RATE / 3 { continue; } // written over silence
+        // Whisper's times drift into silence around speech; the detector's are exact.
+        if let (Some(first), Some(last)) = (speech.first(), speech.last()) {
+            s.start_ms = (first.0 * 1000 / RATE) as u64;
+            s.end_ms = (last.1 * 1000 / RATE) as u64;
+        }
+        s.speaker = None;
+        if s.text.trim().is_empty() || voice::is_made_up(&s.text) { continue; }
+        lines.push(Line { db: voice::active_loudness_db(piece, &speech, RATE), speech_ms: (speech_len * 1000 / RATE) as u64, segment: s });
+    }
+    Ok(lines)
+}
+
 pub fn read_wav(path: &Path) -> Result<Vec<f32>, String> {
     let mut r = hound::WavReader::open(path).map_err(|e| e.to_string())?;
     Ok(r.samples::<i16>().filter_map(Result::ok).map(|x| x as f32 / 32768.0).collect())
@@ -393,4 +448,38 @@ fn write_wav(path: &Path, pcm: &[f32]) -> Result<(), String> {
     let mut w = hound::WavWriter::create(path, spec).map_err(|e| e.to_string())?;
     for x in pcm { w.write_sample((x.clamp(-1.0, 1.0) * 32767.0) as i16).map_err(|e| e.to_string())?; }
     w.finalize().map_err(|e| e.to_string())
+}
+
+/// A meeting piece through the speech detector and a real model. Needs MAATALU_TEST_MODEL (a
+/// Whisper model) and MAATALU_TEST_SPEECH (a 16 kHz mono WAV of speech); skipped without.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn noise_writes_nothing_and_speech_keeps_its_time() {
+        let (Ok(model), Ok(talk)) = (std::env::var("MAATALU_TEST_MODEL"), std::env::var("MAATALU_TEST_SPEECH")) else { return };
+        let (model, talk) = (PathBuf::from(model), read_wav(Path::new(&talk)).unwrap());
+        let engine = Engine::default();
+        engine.set_vad_dir(&std::env::temp_dir().join(format!("maatalu-vad-m-{}", std::process::id())));
+        let mut x: u32 = 7;
+        let mut noise = |n: usize, level: f32| -> Vec<f32> {
+            (0..n).map(|_| { x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); ((x >> 8) as f32 / 16_777_216.0 * 2.0 - 1.0) * level }).collect()
+        };
+        // Twelve seconds of an office hum with no one speaking.
+        let room = noise(RATE * 12, 0.02);
+        let before = engine.transcribe(&model, &room, "en", &[], true).unwrap();
+        println!("room noise, straight to the model: {:?}", before.text);
+        assert!(heard_speech(&engine, &model, &room, "en", &[]).unwrap().is_empty());
+        // Four seconds of hum, then speech: the words come back, timed after the hum.
+        let mut piece = noise(RATE * 4, 0.02);
+        piece.extend(&talk);
+        let lines = heard_speech(&engine, &model, &piece, "en", &[]).unwrap();
+        let text: String = lines.iter().map(|l| l.segment.text.as_str()).collect::<Vec<_>>().join(" ");
+        println!("speech after hum: {text:?} at {:?}", lines.iter().map(|l| (l.segment.start_ms, l.segment.end_ms, l.db as i32)).collect::<Vec<_>>());
+        assert!(text.to_lowercase().contains("country"), "{text}");
+        assert!(lines[0].segment.start_ms >= 3_500, "{}", lines[0].segment.start_ms);
+        assert!(lines.iter().all(|l| l.db > -30.0 && l.speech_ms > 0));
+        assert!(engine.try_unload());
+    }
 }

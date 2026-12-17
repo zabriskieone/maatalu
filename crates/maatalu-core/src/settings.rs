@@ -69,6 +69,8 @@ pub struct Settings {
     pub label_speakers: bool,
     /// Ask GitHub, at most once a day, whether a newer Maatalu is out. Sends nothing about the person or their notes.
     pub check_updates: bool,
+    /// In a call, leave out voices on your microphone that are much quieter than yours.
+    pub nearby_voices: crate::voice::NearbyVoices,
 }
 
 impl Default for Settings {
@@ -95,6 +97,7 @@ impl Default for Settings {
             keep_meeting_audio: false,
             label_speakers: true,
             check_updates: true,
+            nearby_voices: crate::voice::NearbyVoices::Standard,
         }
     }
 }

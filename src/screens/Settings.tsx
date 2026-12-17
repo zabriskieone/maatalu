@@ -69,6 +69,7 @@ function AiGroup({ settings, set, info }: { settings: Settings; set: (p: Partial
   );
 }
 
+export const NEARBY: [Settings["nearbyVoices"], string][] = [["keep", "Keep them"], ["gentle", "Leave out far quieter voices"], ["standard", "Leave out quieter voices"], ["strict", "Leave out any quieter voice"]];
 const PASTE: [PasteMethod, string][] = [["pasteRestore", "Paste, then restore my clipboard"], ["type", "Type the words out"], ["copyOnly", "Copy only"]];
 
 export default function SettingsScreen({ settings, save, info, start, showHistory }: { settings: Settings | null; save: (s: Settings) => void; info: SystemInfo | null; start?: string; showHistory: () => void }) {
@@ -169,6 +170,10 @@ export default function SettingsScreen({ settings, save, info, start, showHistor
       <Group t="Meetings">
         <Row t="Keep meeting recordings" d="Off keeps transcripts only. On lets you play a meeting back from any line."><Switch label="Keep recordings" on={settings.keepMeetingAudio} set={(v) => set({ keepMeetingAudio: v })} /></Row>
         <Row t="Tell speakers apart" d="Uses a speaker-labelling model from Models, on this computer."><Switch label="Label speakers" on={settings.labelSpeakers} set={(v) => set({ labelSpeakers: v })} /></Row>
+        <Row t="Voices near you" d="In a call, leave out voices on your microphone that are much quieter than yours, such as people talking nearby. People on the call are never left out.">
+          <select value={settings.nearbyVoices} onChange={(e) => set({ nearbyVoices: e.target.value as Settings["nearbyVoices"] })} aria-label="Voices near you">
+            {NEARBY.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select></Row>
         <Row t="Consent note" d="Shown before every recording."><span className="pill">Always</span></Row>
       </Group>
     </>,

@@ -1,0 +1,137 @@
+name: release
+
+# A signed and notarised Mac build of Maatalu (Apple silicon). Run it from the Actions tab:
+# Run workflow, then give the version (for example 0.3.1). With "publish" on, the .dmg and its
+# checksum also go to a GitHub release for that version.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version (matches tauri.conf.json, for example 0.3.1)
+        required: true
+      publish:
+        description: Also publish a GitHub release
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ github.event.inputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check the version matches the app
+        run: |
+          V="$(python3 -c 'import json; print(json.load(open("src-tauri/tauri.conf.json"))["version"])')"
+          [ "$V" = "$VERSION" ] || { echo "::error::tauri.conf.json says $V but this run is for $VERSION"; exit 1; }
+
+      - name: Load the Developer ID certificate
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          [ -n "$APPLE_CERTIFICATE" ] || { echo "::error::APPLE_CERTIFICATE is not set"; exit 1; }
+          KC="$RUNNER_TEMP/signing.keychain-db"
+          KC_PW="$(openssl rand -hex 24)"
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KC_PW" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KC_PW" "$KC"
+          security import "$RUNNER_TEMP/cert.p12" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
+          rm -f "$RUNNER_TEMP/cert.p12"
+          # Apple's Developer ID intermediate certificates, so codesign can build the full chain
+          for ca in DeveloperIDG2CA DeveloperIDCA; do
+            curl -fsSL "https://www.apple.com/certificateauthority/$ca.cer" -o "$RUNNER_TEMP/$ca.cer" \
+              && security import "$RUNNER_TEMP/$ca.cer" -k "$KC" || true
+          done
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PW" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          ID="$(security find-identity -v -p codesigning "$KC" | grep -o '"Developer ID Application: [^"]*"' | head -1 | tr -d '"')"
+          [ -n "$ID" ] || { echo "::error::No 'Developer ID Application' identity in APPLE_CERTIFICATE"; exit 1; }
+          TEAM="$(printf '%s' "$ID" | sed -E 's/.*\(([A-Z0-9]+)\)$/\1/')"
+          echo "Signing as: Developer ID Application (team $TEAM)"
+          { echo "SIGN_ID=$ID"; echo "TEAM_ID=$TEAM"; } >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+
+      - name: Apple Intelligence helper
+        run: xcodebuild -version && scripts/apple-ai.sh
+
+      - name: Build and sign the app
+        run: |
+          # Sign with the Developer ID and the hardened runtime (Tauri adds it whenever a real identity is set);
+          # Entitlements.plist keeps the microphone working under the hardened runtime.
+          python3 -c 'import json,os; p="src-tauri/tauri.conf.json"; c=json.load(open(p)); c["bundle"]["macOS"]["signingIdentity"]=os.environ["SIGN_ID"]; json.dump(c,open(p,"w"),indent=2,ensure_ascii=False)'
+          npx tauri build --bundles app
+          APPB="target/release/bundle/macos/Maatalu.app"
+          [ -d "$APPB" ] || { echo "::error::Maatalu.app was not built"; exit 1; }
+          codesign --verify --deep --strict --verbose=2 "$APPB"
+          codesign -dvv "$APPB" 2>&1 | grep -E "Authority=Developer ID Application|flags=.*runtime" || { echo "::error::The app is not signed with the Developer ID and hardened runtime"; exit 1; }
+          codesign -d --entitlements - "$APPB" | grep -q "audio-input" || { echo "::error::The microphone entitlement is missing"; exit 1; }
+          for f in "$APPB/Contents/MacOS/"*; do codesign -dvv "$f" 2>&1 | grep -q "Authority=Developer ID Application" || { echo "::error::Not signed: ${f##*/}"; exit 1; }; done
+          echo "APPB=$APPB" >> "$GITHUB_ENV"
+
+      - name: Make the disk image
+        run: |
+          mkdir -p out "$RUNNER_TEMP/dmgroot"
+          ditto "$APPB" "$RUNNER_TEMP/dmgroot/Maatalu.app"
+          tiffutil -cathidpicheck packaging/dmg/background.png packaging/dmg/background@2x.png -out "$RUNNER_TEMP/dmg-bg.tiff"
+          brew install create-dmg >/dev/null 2>&1 || true
+          DMG="out/Maatalu_${VERSION}_apple-silicon.dmg"
+          ok=0
+          for i in 1 2 3; do
+            rm -f "$DMG"
+            if create-dmg --volname "Maatalu" --background "$RUNNER_TEMP/dmg-bg.tiff" \
+                 --window-pos 200 140 --window-size 660 420 --icon-size 112 --text-size 13 \
+                 --icon "Maatalu.app" 170 200 --hide-extension "Maatalu.app" \
+                 --app-drop-link 490 200 --no-internet-enable "$DMG" "$RUNNER_TEMP/dmgroot"; then ok=1; break; fi
+            echo "create-dmg failed (attempt $i), retrying"; sleep 5
+          done
+          [ "$ok" = 1 ] || { echo "::error::create-dmg could not lay out the disk image window"; exit 1; }
+          codesign --force --timestamp --sign "$SIGN_ID" "$DMG"
+          echo "DMG=$DMG" >> "$GITHUB_ENV"
+
+      - name: Notarise with Apple
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          xcrun notarytool submit "$DMG" --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" --team-id "$TEAM_ID" \
+            --wait --timeout 50m --output-format json > notary.json || true
+          cat notary.json; echo
+          STATUS="$(python3 -c 'import json; print(json.load(open("notary.json")).get("status", ""))' 2>/dev/null || true)"
+          SUB="$(python3 -c 'import json; print(json.load(open("notary.json")).get("id", ""))' 2>/dev/null || true)"
+          if [ "$STATUS" != "Accepted" ]; then
+            [ -n "$SUB" ] && xcrun notarytool log "$SUB" --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" --team-id "$TEAM_ID" || true
+            echo "::error::Apple did not accept the app for notarisation (status: ${STATUS:-no response})"
+            exit 1
+          fi
+          xcrun stapler staple "$DMG"
+          xcrun stapler validate "$DMG"
+          spctl --assess --type open --context context:primary-signature --verbose=4 "$DMG"
+          # And the app as a person gets it: mounted from the disk image
+          MNT="$(mktemp -d)"; hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "$DMG" >/dev/null
+          spctl --assess --type execute --verbose=4 "$MNT/Maatalu.app"; hdiutil detach "$MNT" >/dev/null
+          (cd out && shasum -a 256 "$(basename "$DMG")" > "$(basename "$DMG").sha256" && cat *.sha256)
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Maatalu-${{ env.VERSION }}-mac-signed
+          path: out/*
+          retention-days: 30
+
+      - name: Publish a GitHub release
+        if: github.event.inputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v$VERSION" out/* --title "Maatalu $VERSION" --notes "Signed and notarised build for Apple-silicon Macs. Open the .dmg and drag Maatalu into Applications." --target "$GITHUB_SHA"

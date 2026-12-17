@@ -1,0 +1,28 @@
+# Replaces a published release's description with docs/release-notes/<version>.md.
+# Run it from the Actions tab (or `gh workflow run release-notes.yml -f version=0.3.3`) after editing notes.
+name: release-notes
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version whose release page to update, e.g. 0.3.3"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update the release description
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.event.inputs.version }}
+        run: |
+          case "$VERSION" in (*[!0-9.]*|'') echo "Version must look like 0.3.3"; exit 1;; esac
+          notes="docs/release-notes/$VERSION.md"
+          test -f "$notes" || { echo "No $notes in the repo"; exit 1; }
+          gh release edit "v$VERSION" --notes-file "$notes"

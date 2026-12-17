@@ -134,4 +134,11 @@ jobs:
         if: github.event.inputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v$VERSION" out/* --title "Maatalu $VERSION" --notes "Signed and notarised build for Apple-silicon Macs. Open the .dmg and drag Maatalu into Applications." --target "$GITHUB_SHA"
+        # The release page shows docs/release-notes/<version>.md when there is one; otherwise a short install note.
+        run: |
+          notes="docs/release-notes/$VERSION.md"
+          if [ -f "$notes" ]; then
+            gh release create "v$VERSION" out/* --title "Maatalu $VERSION" --notes-file "$notes" --target "$GITHUB_SHA"
+          else
+            gh release create "v$VERSION" out/* --title "Maatalu $VERSION" --notes "Signed and notarised build for Apple-silicon Macs. Open the .dmg and drag Maatalu into Applications." --target "$GITHUB_SHA"
+          fi

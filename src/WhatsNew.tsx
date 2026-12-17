@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Icon } from "./icons";
-import { RELEASES, cmpVersion, type Release } from "./whatsnew";
+import { RELEASES, cmpVersion, type Release } from "./releases";
 
 /** What's new since `since` (exclusive) up to `version`, or the whole history when `history` is set. */
 export default function WhatsNew({ version, since, history, go, close }: {

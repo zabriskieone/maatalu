@@ -9,7 +9,7 @@ import Models from "./screens/Models";
 import SettingsScreen from "./screens/Settings";
 import Ask from "./screens/Ask";
 import WhatsNew from "./WhatsNew";
-import { RELEASES, cmpVersion } from "./whatsnew";
+import { RELEASES, cmpVersion } from "./releases";
 
 const NAV = [
   ["dictate", "Dictate"], ["library", "Library"], ["meeting", "Meeting"], ["ask", "Ask"],
